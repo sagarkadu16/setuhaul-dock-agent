@@ -1,0 +1,142 @@
+{
+  "id": "02_two_shipments",
+  "scenario": "two_drivers_one_slot",
+  "driver_id": "DRV007",
+  "business_clock": "2026-08-04 09:40:00+05:30",
+  "model": "openai/gpt-4.1-mini",
+  "turns": [
+    {
+      "driver": "I'm running late, can you check my dock slot?",
+      "events": [
+        {
+          "type": "driver",
+          "text": "I'm running late, can you check my dock slot?"
+        },
+        {
+          "type": "tool_calls",
+          "calls": [
+            {
+              "name": "my_shipment_status",
+              "args": {}
+            }
+          ],
+          "text": ""
+        },
+        {
+          "type": "tool_result",
+          "tool": "my_shipment_status",
+          "content": {
+            "needs_choice": true,
+            "message": "Ask the driver which shipment this is about.",
+            "options": [
+              "SHP1007",
+              "SHP1016"
+            ]
+          }
+        },
+        {
+          "type": "llm_reply",
+          "text": "You have two shipments: SHP1007 and SHP1016. Which one do you want me to check the dock slot for?"
+        }
+      ],
+      "reply_shown_to_driver": "You have two shipments: SHP1007 and SHP1016. Which one do you want me to check the dock slot for?",
+      "slot_buttons": []
+    },
+    {
+      "driver": "SHP1016. I will reach at 12:00.",
+      "events": [
+        {
+          "type": "driver",
+          "text": "SHP1016. I will reach at 12:00."
+        },
+        {
+          "type": "tool_calls",
+          "calls": [
+            {
+              "name": "record_eta",
+              "args": {
+                "arrival_time": "12:00",
+                "shipment_id": "SHP1016"
+              }
+            }
+          ],
+          "text": ""
+        },
+        {
+          "type": "tool_result",
+          "tool": "record_eta",
+          "content": {
+            "shipment_id": "SHP1016",
+            "eta": "2026-08-04T12:00:00+05:30",
+            "confidence": "HIGH",
+            "needs_confirmation": false,
+            "message": "Recorded. If the driver wants a new slot, call slot_options."
+          }
+        },
+        {
+          "type": "tool_calls",
+          "calls": [
+            {
+              "name": "slot_options",
+              "args": {
+                "shipment_id": "SHP1016"
+              }
+            }
+          ],
+          "text": ""
+        },
+        {
+          "type": "tool_result",
+          "tool": "slot_options",
+          "content": {
+            "shipment_id": "SHP1016",
+            "options": [
+              {
+                "slot_id": "SLOT-JAI-074",
+                "dock": "D6",
+                "start": "2026-08-04T12:30:00+05:30",
+                "end": "2026-08-04T14:00:00+05:30"
+              },
+              {
+                "slot_id": "SLOT-JAI-075",
+                "dock": "D6",
+                "start": "2026-08-04T14:00:00+05:30",
+                "end": "2026-08-04T15:30:00+05:30"
+              },
+              {
+                "slot_id": "SLOT-JAI-076",
+                "dock": "D6",
+                "start": "2026-08-04T15:30:00+05:30",
+                "end": "2026-08-04T17:00:00+05:30"
+              }
+            ]
+          }
+        },
+        {
+          "type": "llm_reply",
+          "text": "For shipment SHP1016, you can choose these dock slots at dock D6: 12:30 to 14:00, 14:00 to 15:30, or 15:30 to 17:00. Which one do you want?"
+        }
+      ],
+      "reply_shown_to_driver": "For shipment SHP1016, you can choose these dock slots at dock D6: 12:30 to 14:00, 14:00 to 15:30, or 15:30 to 17:00. Which one do you want?",
+      "slot_buttons": [
+        "SLOT-JAI-074",
+        "SLOT-JAI-075",
+        "SLOT-JAI-076"
+      ]
+    }
+  ],
+  "thread_id": "THR-a39b79b26de0",
+  "eta_updates_created": [
+    {
+      "eta_update_id": "ETA-F27A4AFCC2",
+      "shipment_id": "SHP1016",
+      "source_type": "DRIVER_DECLARED",
+      "declared_eta_ts": "2026-08-04T12:00:00+05:30",
+      "confidence_code": "HIGH",
+      "note": "Via driver chat. Driver said: \"SHP1016. I will reach at 12:00.\"",
+      "created_at": "2026-08-04T09:40:00+05:30"
+    }
+  ],
+  "slot_requests": [],
+  "escalations": []
+}

@@ -1,0 +1,317 @@
+$ uv run python -m setuhaul.audit
+=== A01  Open slot during a dock breakdown or maintenance window
+why: The slot looks bookable but the dock cannot be used then.
+sql:
+SELECT sl.slot_id, d.dock_code, sl.slot_start_ts, sl.slot_end_ts, sl.slot_status,
+       e.dock_event_id, e.event_type, e.event_start_ts, e.event_end_ts
+FROM appointment_slots sl
+JOIN docks d ON d.dock_id = sl.dock_id
+JOIN dock_status_events e ON e.dock_id = sl.dock_id
+WHERE e.event_type IN ('BREAKDOWN','MAINTENANCE')
+  AND sl.slot_status = 'OPEN'
+  AND julianday(sl.slot_start_ts) < julianday(COALESCE(e.event_end_ts, '9999-12-31'))
+  AND julianday(sl.slot_end_ts)   > julianday(e.event_start_ts)
+ORDER BY sl.slot_start_ts
+rows: 1
+slot_id | dock_code | slot_start_ts | slot_end_ts | slot_status | dock_event_id | event_type | event_start_ts | event_end_ts
+SLOT-JAI-030 | D3 | 2026-08-04T09:00:00+05:30 | 2026-08-04T10:00:00+05:30 | OPEN | DEVT001 | BREAKDOWN | 2026-08-04T09:15:00+05:30 | 2026-08-04T13:00:00+05:30
+
+=== A02  Active appointment on a slot blocked by a dock event
+why: A booking the driver believes in sits on a dock that is down.
+sql:
+SELECT a.appointment_id, a.shipment_id, a.appointment_status, sl.slot_id, d.dock_code,
+       sl.slot_start_ts, sl.slot_status, sl.block_reason
+FROM appointments a
+JOIN appointment_slots sl ON sl.slot_id = a.slot_id
+JOIN docks d ON d.dock_id = sl.dock_id
+WHERE a.appointment_status IN ('PENDING_CONFIRMATION','CONFIRMED','IN_PROGRESS') AND sl.slot_status <> 'OPEN'
+ORDER BY sl.slot_start_ts
+rows: 0
+
+=== A03  Load heavier than the dock it is booked on (e.g. 20 t docks D1/D3)
+why: The dock cannot physically take the truck; the booking is invalid.
+sql:
+SELECT a.appointment_id, s.shipment_id, s.load_weight_kg, d.dock_code,
+       d.max_vehicle_weight_kg, a.appointment_status
+FROM appointments a
+JOIN shipments s ON s.shipment_id = a.shipment_id
+JOIN appointment_slots sl ON sl.slot_id = a.slot_id
+JOIN docks d ON d.dock_id = sl.dock_id
+WHERE a.appointment_status IN ('PENDING_CONFIRMATION','CONFIRMED','IN_PROGRESS') AND s.load_weight_kg > d.max_vehicle_weight_kg
+rows: 2
+appointment_id | shipment_id | load_weight_kg | dock_code | max_vehicle_weight_kg | appointment_status
+APT1014A | SHP1014 | 21000 | D1 | 20000 | PENDING_CONFIRMATION
+APT1005 | SHP1005 | 20500 | D3 | 20000 | CONFIRMED
+
+=== A04  Expected unload longer than the slot it is booked on
+why: The truck overruns into the next booking on the same dock.
+sql:
+SELECT a.appointment_id, s.shipment_id, s.expected_unload_min,
+       CAST(ROUND((julianday(sl.slot_end_ts) - julianday(sl.slot_start_ts)) * 1440) AS INTEGER)
+           AS slot_min,
+       d.dock_code, sl.slot_start_ts, a.appointment_status
+FROM appointments a
+JOIN shipments s ON s.shipment_id = a.shipment_id
+JOIN appointment_slots sl ON sl.slot_id = a.slot_id
+JOIN docks d ON d.dock_id = sl.dock_id
+WHERE a.appointment_status IN ('PENDING_CONFIRMATION','CONFIRMED','IN_PROGRESS')
+  AND s.expected_unload_min >
+      ROUND((julianday(sl.slot_end_ts) - julianday(sl.slot_start_ts)) * 1440)  -- float: 59.9999 -> 60
+ORDER BY s.shipment_id
+rows: 4
+appointment_id | shipment_id | expected_unload_min | slot_min | dock_code | slot_start_ts | appointment_status
+APT1002 | SHP1002 | 70 | 60 | D2 | 2026-08-04T08:00:00+05:30 | IN_PROGRESS
+APT1005 | SHP1005 | 75 | 60 | D3 | 2026-08-04T09:00:00+05:30 | CONFIRMED
+APT1009 | SHP1009 | 75 | 60 | D4 | 2026-08-04T11:00:00+05:30 | CONFIRMED
+APT1014A | SHP1014 | 75 | 60 | D1 | 2026-08-04T11:00:00+05:30 | PENDING_CONFIRMATION
+
+=== A05  Current appointment the truck can no longer reach after its latest ETA
+why: The booked slot is already lost; it should be released or re-planned.
+sql:
+SELECT s.shipment_id, a.appointment_id, a.appointment_status, sl.slot_start_ts,
+       le.effective_eta_ts, le.eta_source, le.eta_confidence,
+       CAST(ROUND((julianday(le.effective_eta_ts) - julianday(sl.slot_start_ts)) * 1440) AS INTEGER)
+           AS late_by_min
+FROM appointments a
+JOIN shipments s ON s.shipment_id = a.shipment_id
+JOIN appointment_slots sl ON sl.slot_id = a.slot_id
+JOIN v_latest_eta le ON le.shipment_id = s.shipment_id
+WHERE a.is_current = 1 AND a.appointment_status IN ('PENDING_CONFIRMATION','CONFIRMED')
+  AND julianday(le.effective_eta_ts) > julianday(sl.slot_start_ts)
+ORDER BY late_by_min DESC
+rows: 6
+shipment_id | appointment_id | appointment_status | slot_start_ts | effective_eta_ts | eta_source | eta_confidence | late_by_min
+SHP1015 | APT1015A | CONFIRMED | 2026-08-04T17:00:00+05:30 | 2026-08-04T18:30:00+05:30 | DRIVER_DECLARED | HIGH | 90
+SHP1006 | APT1006 | CONFIRMED | 2026-08-04T10:00:00+05:30 | 2026-08-04T11:20:00+05:30 | DRIVER_DECLARED | HIGH | 80
+SHP1017 | APT1017 | CONFIRMED | 2026-08-04T12:00:00+05:30 | 2026-08-04T12:45:00+05:30 | DRIVER_DECLARED | LOW | 45
+SHP1014 | APT1014A | PENDING_CONFIRMATION | 2026-08-04T11:00:00+05:30 | 2026-08-04T11:25:00+05:30 | DRIVER_DECLARED | HIGH | 25
+SHP1004 | APT1004 | CONFIRMED | 2026-08-04T09:00:00+05:30 | 2026-08-04T09:20:00+05:30 | DRIVER_DECLARED | HIGH | 20
+SHP1005 | APT1005 | CONFIRMED | 2026-08-04T09:00:00+05:30 | 2026-08-04T09:05:00+05:30 | DRIVER_DECLARED | HIGH | 5
+
+=== A06  Open slots starting at or after the RULE005 last-new-start time (21:00)
+why: The slot table offers starts the facility rule says need manual approval.
+sql:
+SELECT sl.slot_id, sl.facility_id, d.dock_code, sl.slot_start_ts, sl.slot_status,
+       r.rule_id, r.rule_value AS last_new_start
+FROM appointment_slots sl
+JOIN docks d ON d.dock_id = sl.dock_id
+JOIN facility_rules r ON r.facility_id = sl.facility_id
+     AND r.rule_type = 'LAST_NEW_START_TIME' AND r.active_flag = 1
+WHERE substr(sl.slot_start_ts, 12, 5) >= r.rule_value
+ORDER BY sl.slot_start_ts, d.dock_code
+rows: 5
+slot_id | facility_id | dock_code | slot_start_ts | slot_status | rule_id | last_new_start
+SLOT-JAI-014 | FAC-JAI-01 | D1 | 2026-08-04T21:00:00+05:30 | OPEN | RULE005 | 21:00
+SLOT-JAI-028 | FAC-JAI-01 | D2 | 2026-08-04T21:00:00+05:30 | OPEN | RULE005 | 21:00
+SLOT-JAI-042 | FAC-JAI-01 | D3 | 2026-08-04T21:00:00+05:30 | OPEN | RULE005 | 21:00
+SLOT-JAI-056 | FAC-JAI-01 | D4 | 2026-08-04T21:00:00+05:30 | OPEN | RULE005 | 21:00
+SLOT-JAI-070 | FAC-JAI-01 | D5 | 2026-08-04T21:00:00+05:30 | BLOCKED | RULE005 | 21:00
+
+=== A07  Overlapping slots on the same dock
+why: UNIQUE(dock_id, start, end) blocks exact duplicates only; overlaps double-sell a dock.
+sql:
+SELECT a.dock_id, a.slot_id AS slot_a, a.slot_start_ts AS a_start, a.slot_end_ts AS a_end,
+       b.slot_id AS slot_b, b.slot_start_ts AS b_start, b.slot_end_ts AS b_end
+FROM appointment_slots a
+JOIN appointment_slots b ON b.dock_id = a.dock_id AND a.slot_id < b.slot_id
+WHERE julianday(a.slot_start_ts) < julianday(b.slot_end_ts)
+  AND julianday(b.slot_start_ts) < julianday(a.slot_end_ts)
+rows: 0
+
+=== A08  Shipment that no dock at its facility can take (type, reefer, weight)
+why: No slot search can ever succeed; it must go to a human at once.
+sql:
+SELECT s.shipment_id, s.destination_facility_id, s.load_weight_kg, s.required_dock_type,
+       s.temperature_control_required
+FROM shipments s
+WHERE s.current_status IN ('ASSIGNED','IN_TRANSIT','WAITING','IN_DOCK')
+  AND NOT EXISTS (
+      SELECT 1 FROM docks d
+      WHERE d.facility_id = s.destination_facility_id AND d.dock_status = 'ACTIVE'
+        AND (s.required_dock_type = 'ANY' OR d.dock_type = s.required_dock_type)
+        AND (s.temperature_control_required = 0 OR d.supports_refrigerated = 1)
+        AND s.load_weight_kg <= d.max_vehicle_weight_kg)
+rows: 0
+
+=== A09  Shipment's required_dock_type contradicts facility rules (RULE003 reefer, RULE004 > 25 t)
+why: Rules and shipment data disagree; trusting either alone books the wrong dock.
+sql:
+SELECT s.shipment_id, s.load_weight_kg, s.temperature_control_required, s.required_dock_type,
+       CASE WHEN s.temperature_control_required = 1 AND s.required_dock_type <> 'REEFER'
+                THEN 'reefer load not marked REEFER'
+            WHEN s.load_weight_kg > CAST(r4.rule_value AS INTEGER) AND s.required_dock_type <> 'HEAVY'
+                THEN 'over ' || r4.rule_value || ' kg but not marked HEAVY'
+       END AS conflict
+FROM shipments s
+LEFT JOIN facility_rules r4 ON r4.facility_id = s.destination_facility_id
+     AND r4.rule_type = 'HEAVY_DOCK_REQUIRED_KG' AND r4.active_flag = 1
+WHERE s.current_status IN ('ASSIGNED','IN_TRANSIT','WAITING','IN_DOCK')
+  AND ((s.temperature_control_required = 1 AND s.required_dock_type <> 'REEFER')
+    OR (r4.rule_value IS NOT NULL AND s.load_weight_kg > CAST(r4.rule_value AS INTEGER)
+        AND s.required_dock_type <> 'HEAVY'))
+rows: 0
+
+=== A10  ETA update recorded after the snapshot clock (09:40)
+why: A 'latest ETA' from the future is used today unless the reader filters by as_of.
+sql:
+SELECT eta_update_id, shipment_id, declared_eta_ts, confidence_code, created_at
+FROM eta_updates
+WHERE julianday(created_at) > julianday('2026-08-04T09:40:00+05:30')
+ORDER BY created_at
+rows: 3
+eta_update_id | shipment_id | declared_eta_ts | confidence_code | created_at
+ETA009 | SHP1014 | 2026-08-04T11:25:00+05:30 | HIGH | 2026-08-04T09:45:00+05:30
+ETA012 | SHP1017 | 2026-08-04T12:45:00+05:30 | LOW | 2026-08-04T09:55:00+05:30
+ETA010 | SHP1015 | 2026-08-04T18:30:00+05:30 | HIGH | 2026-08-04T16:25:00+05:30
+
+=== A11  shipments.latest_eta_ts disagrees with the newest eta_updates row
+why: Two sources of 'latest ETA'; code reading the column gets a different answer.
+sql:
+SELECT s.shipment_id, s.latest_eta_ts AS shipments_column,
+       le.effective_eta_ts AS v_latest_eta, le.eta_source
+FROM shipments s
+JOIN v_latest_eta le ON le.shipment_id = s.shipment_id
+WHERE le.eta_source <> 'ORIGINAL_PLAN'
+  AND julianday(s.latest_eta_ts) <> julianday(le.effective_eta_ts)
+rows: 0
+
+=== A12  Low-confidence ETA (range or vague delay)
+why: Booking against a guess wastes a slot; confirm the time first.
+sql:
+SELECT le.shipment_id, le.effective_eta_ts, le.eta_confidence, le.eta_note
+FROM v_latest_eta le
+WHERE le.eta_confidence = 'LOW'
+rows: 2
+shipment_id | effective_eta_ts | eta_confidence | eta_note
+SHP1013 | 2026-08-04T11:00:00+05:30 | LOW | Driver said only: late by one hour.
+SHP1017 | 2026-08-04T12:45:00+05:30 | LOW | Driver expects arrival between 12:30 and 13:00.
+
+=== A13  Driver with more than one live shipment
+why: A message without a shipment id is ambiguous; the agent must ask which one.
+sql:
+SELECT driver_id, COUNT(*) AS live_shipments,
+       GROUP_CONCAT(shipment_id || ' (' || current_status || ')', ', ') AS shipments
+FROM shipments
+WHERE current_status IN ('ASSIGNED','IN_TRANSIT','WAITING','IN_DOCK')
+GROUP BY driver_id HAVING COUNT(*) > 1
+ORDER BY driver_id
+rows: 4
+driver_id | live_shipments | shipments
+DRV003 | 2 | SHP1003 (WAITING), SHP1018 (ASSIGNED)
+DRV004 | 2 | SHP1004 (WAITING), SHP1020 (ASSIGNED)
+DRV006 | 2 | SHP1006 (IN_TRANSIT), SHP1021 (ASSIGNED)
+DRV007 | 2 | SHP1007 (IN_TRANSIT), SHP1016 (IN_TRANSIT)
+
+=== A14  Chat thread with no shipment linked
+why: Nothing to look up until the driver says which delivery it is.
+sql:
+SELECT thread_id, driver_id, thread_status, thread_intent, opened_at
+FROM chat_threads WHERE shipment_id IS NULL
+rows: 1
+thread_id | driver_id | thread_status | thread_intent | opened_at
+THR010 | DRV004 | WAITING_FOR_DRIVER | UNKNOWN | 2026-08-04T09:31:00+05:30
+
+=== A15  Duplicate delay threads / messages for the same shipment (WhatsApp retry)
+why: Processing both books twice or answers twice.
+sql:
+SELECT t.driver_id, t.shipment_id, t.thread_intent,
+       GROUP_CONCAT(t.thread_id, ', ') AS threads,
+       (SELECT GROUP_CONCAT(m.chat_message_id || ' ext=' || COALESCE(m.external_message_id, '-'), ', ')
+          FROM chat_messages m JOIN chat_threads t2 ON t2.thread_id = m.thread_id
+         WHERE t2.shipment_id = t.shipment_id AND m.is_duplicate = 1) AS flagged_duplicate_msgs
+FROM chat_threads t
+WHERE t.shipment_id IS NOT NULL
+GROUP BY t.driver_id, t.shipment_id, t.thread_intent
+HAVING COUNT(*) > 1
+rows: 1
+driver_id | shipment_id | thread_intent | threads | flagged_duplicate_msgs
+DRV006 | SHP1006 | REPORT_DELAY | THR001, THR009 | MSG015 ext=wa-9009
+
+=== A16  Operational email QUEUED or FAILED
+why: An unsent email is not a confirmation; the warehouse may not know.
+sql:
+SELECT o.operational_message_id, o.shipment_id, o.appointment_id, o.channel,
+       o.recipient_address, o.delivery_status, a.appointment_status
+FROM operational_messages o
+LEFT JOIN appointments a ON a.appointment_id = o.appointment_id
+WHERE o.delivery_status IN ('QUEUED','FAILED')
+rows: 2
+operational_message_id | shipment_id | appointment_id | channel | recipient_address | delivery_status | appointment_status
+OM002 | SHP1013 | APT1013A | EMAIL | neha.bansal@setuhaul.example | QUEUED | PENDING_CONFIRMATION
+OM004 | SHP1015 | APT1015A | EMAIL | night.shift@setuhaul.example | FAILED | CONFIRMED
+
+=== A17  Facility contact with no email
+why: Escalations that need email to this role cannot be sent.
+sql:
+SELECT contact_id, facility_id, contact_role, contact_name, phone
+FROM facility_contacts
+WHERE email IS NULL OR TRIM(email) = ''
+rows: 1
+contact_id | facility_id | contact_role | contact_name | phone
+CON005 | FAC-GGN-01 | NIGHT_SHIFT_COORDINATOR | Vacant Position | +91-124-5001209
+
+=== A18  NO_SHOW appointment while the shipment is still ASSIGNED / live
+why: The shipment looks plannable but its slot was forfeited; no current booking exists.
+sql:
+SELECT a.appointment_id, a.shipment_id, a.appointment_status, a.is_current,
+       s.current_status,
+       (SELECT COUNT(*) FROM appointments x
+         WHERE x.shipment_id = s.shipment_id AND x.is_current = 1
+           AND x.appointment_status IN ('PENDING_CONFIRMATION','CONFIRMED','IN_PROGRESS')) AS active_appointments_now
+FROM appointments a
+JOIN shipments s ON s.shipment_id = a.shipment_id
+WHERE a.appointment_status = 'NO_SHOW' AND s.current_status IN ('ASSIGNED','IN_TRANSIT','WAITING','IN_DOCK')
+rows: 1
+appointment_id | shipment_id | appointment_status | is_current | current_status | active_appointments_now
+APT1018 | SHP1018 | NO_SHOW | 0 | ASSIGNED | 0
+
+=== A19  Cancelled shipment that still has an active appointment or a chat
+why: A dead load holds capacity or gets slot answers.
+sql:
+SELECT * FROM (
+  SELECT s.shipment_id, s.current_status,
+         (SELECT GROUP_CONCAT(a.appointment_id || ':' || a.appointment_status, ', ')
+            FROM appointments a WHERE a.shipment_id = s.shipment_id
+             AND a.appointment_status IN ('PENDING_CONFIRMATION','CONFIRMED','IN_PROGRESS')) AS active_appointments,
+         (SELECT GROUP_CONCAT(t.thread_id, ', ') FROM chat_threads t
+           WHERE t.shipment_id = s.shipment_id) AS threads
+  FROM shipments s
+  WHERE s.current_status = 'CANCELLED')
+WHERE active_appointments IS NOT NULL OR threads IS NOT NULL
+rows: 1
+shipment_id | current_status | active_appointments | threads
+SHP1019 | CANCELLED | NULL | THR012
+
+=== A20  Dock marked ACTIVE while a breakdown is in progress at the snapshot
+why: docks.dock_status alone says the dock is fine; only the event table says otherwise.
+sql:
+SELECT d.dock_id, d.dock_code, d.dock_status, e.dock_event_id, e.event_type,
+       e.event_start_ts, e.event_end_ts
+FROM docks d
+JOIN dock_status_events e ON e.dock_id = d.dock_id
+WHERE d.dock_status = 'ACTIVE' AND e.event_type IN ('BREAKDOWN','MAINTENANCE')
+  AND julianday(e.event_start_ts) <= julianday('2026-08-04T09:40:00+05:30')
+  AND julianday(COALESCE(e.event_end_ts, '9999-12-31')) > julianday('2026-08-04T09:40:00+05:30')
+rows: 1
+dock_id | dock_code | dock_status | dock_event_id | event_type | event_start_ts | event_end_ts
+DOCK-JAI-D3 | D3 | ACTIVE | DEVT001 | BREAKDOWN | 2026-08-04T09:15:00+05:30 | 2026-08-04T13:00:00+05:30
+
+=== A21  Appointment status change timestamped after the snapshot clock (09:40)
+why: The snapshot already contains future no-shows/cancellations, which free slots early.
+sql:
+SELECT a.appointment_id, a.shipment_id, a.slot_id, sl.slot_start_ts, a.appointment_status,
+       a.cancelled_at, a.updated_at
+FROM appointments a
+JOIN appointment_slots sl ON sl.slot_id = a.slot_id
+WHERE julianday(a.updated_at) > julianday('2026-08-04T09:40:00+05:30')
+ORDER BY a.updated_at
+rows: 6
+appointment_id | shipment_id | slot_id | slot_start_ts | appointment_status | cancelled_at | updated_at
+APT1016A | SHP1016 | SLOT-JAI-072 | 2026-08-04T09:30:00+05:30 | CANCELLED | 2026-08-04T09:50:00+05:30 | 2026-08-04T09:50:00+05:30
+APT1014A | SHP1014 | SLOT-JAI-004 | 2026-08-04T11:00:00+05:30 | PENDING_CONFIRMATION | NULL | 2026-08-04T09:52:00+05:30
+APT1017 | SHP1017 | SLOT-JAI-005 | 2026-08-04T12:00:00+05:30 | CONFIRMED | NULL | 2026-08-04T10:00:00+05:30
+APT1019 | SHP1019 | SLOT-JAI-051 | 2026-08-04T16:00:00+05:30 | CANCELLED | 2026-08-04T10:10:00+05:30 | 2026-08-04T10:10:00+05:30
+APT1018 | SHP1018 | SLOT-JAI-019 | 2026-08-04T12:00:00+05:30 | NO_SHOW | NULL | 2026-08-04T12:35:00+05:30
+APT1015A | SHP1015 | SLOT-JAI-066 | 2026-08-04T17:00:00+05:30 | CONFIRMED | NULL | 2026-08-04T16:30:00+05:30
+
+exit code: 0

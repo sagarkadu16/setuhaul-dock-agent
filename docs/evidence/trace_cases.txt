@@ -1,0 +1,538 @@
+scenario=two_drivers_one_slot  business_now=2026-08-04 09:40:00+05:30  wall_t0=2026-08-04 04:10:00+00:00
+
+==============================================================================
+D2  Linking a message to driver / shipment / appointment (DRV004, DRV007)
+==============================================================================
+--- SQL: SELECT thread_id, driver_id, shipment_id, thread_intent FROM chat_threads WHERE thread_id = 'THR010'
+thread_id | driver_id | shipment_id | thread_intent
+THR010 | DRV004 | NULL | UNKNOWN
+--- SQL: SELECT shipment_id, driver_id, current_status FROM shipments WHERE driver_id IN ('DRV004','DRV007') ORDER BY driver_id, shipment_id
+shipment_id | driver_id | current_status
+SHP1004 | DRV004 | WAITING
+SHP1020 | DRV004 | ASSIGNED
+SHP1007 | DRV007 | IN_TRANSIT
+SHP1016 | DRV007 | IN_TRANSIT
+--- my_shipment_status(driver=DRV004, shipment_id=None)
+{
+  "shipment_id": "SHP1004",
+  "priority": "NORMAL",
+  "status": "WAITING",
+  "eta": "2026-08-04T09:20:00+05:30",
+  "current_slot": {
+    "slot_id": "SLOT-JAI-016",
+    "dock": "D2",
+    "start": "2026-08-04T09:00:00+05:30",
+    "end": "2026-08-04T10:00:00+05:30"
+  }
+}
+--- my_shipment_status(driver=DRV007, shipment_id=None)
+{
+  "needs_choice": true,
+  "message": "Ask the driver which shipment this is about.",
+  "options": [
+    "SHP1007",
+    "SHP1016"
+  ]
+}
+--- my_shipment_status(driver=DRV004, shipment_id='SHP1004')  # after the driver picks
+{
+  "shipment_id": "SHP1004",
+  "priority": "NORMAL",
+  "status": "WAITING",
+  "eta": "2026-08-04T09:20:00+05:30",
+  "current_slot": {
+    "slot_id": "SLOT-JAI-016",
+    "dock": "D2",
+    "start": "2026-08-04T09:00:00+05:30",
+    "end": "2026-08-04T10:00:00+05:30"
+  }
+}
+--- my_shipment_status(driver=DRV004, shipment_id='SHP1006')  # someone else's
+{
+  "error": "Shipment SHP1006 is not assigned to you"
+}
+
+==============================================================================
+D3  Revised ETA: source and confidence (queries.latest_eta, as_of = business now)
+==============================================================================
+--- SQL: SELECT eta_update_id, declared_eta_ts, confidence_code, created_at FROM eta_updates WHERE shipment_id = ? ORDER BY created_at
+eta_update_id | declared_eta_ts | confidence_code | created_at
+ETA005 | 2026-08-04T10:50:00+05:30 | MEDIUM | 2026-08-04T08:50:00+05:30
+ETA006 | 2026-08-04T11:20:00+05:30 | HIGH | 2026-08-04T09:35:00+05:30
+--- latest_eta(SHP1006)
+{
+  "effective_eta_ts": "2026-08-04 11:20:00+05:30",
+  "eta_source": "DRIVER_DECLARED",
+  "eta_confidence": "HIGH",
+  "business_now": "2026-08-04 09:40:00+05:30"
+}
+--- SQL: SELECT eta_update_id, declared_eta_ts, confidence_code, created_at FROM eta_updates WHERE shipment_id = ? ORDER BY created_at
+eta_update_id | declared_eta_ts | confidence_code | created_at
+ETA008 | 2026-08-04T11:00:00+05:30 | LOW | 2026-08-04T09:20:00+05:30
+--- latest_eta(SHP1013)
+{
+  "effective_eta_ts": "2026-08-04 11:00:00+05:30",
+  "eta_source": "DRIVER_DECLARED",
+  "eta_confidence": "LOW",
+  "business_now": "2026-08-04 09:40:00+05:30"
+}
+--- SQL: SELECT eta_update_id, declared_eta_ts, confidence_code, created_at FROM eta_updates WHERE shipment_id = ? ORDER BY created_at
+eta_update_id | declared_eta_ts | confidence_code | created_at
+ETA010 | 2026-08-04T18:30:00+05:30 | HIGH | 2026-08-04T16:25:00+05:30
+--- latest_eta(SHP1015)
+{
+  "effective_eta_ts": "2026-08-04 17:30:00+05:30",
+  "eta_source": "ORIGINAL_PLAN",
+  "eta_confidence": "HIGH",
+  "business_now": "2026-08-04 09:40:00+05:30"
+}
+--- latest_eta(SHP1015) as_of 16:30
+{
+  "effective_eta_ts": "2026-08-04 18:30:00+05:30",
+  "eta_source": "DRIVER_DECLARED",
+  "eta_confidence": "HIGH"
+}
+
+==============================================================================
+D3  Driver states a new time in chat: record_eta tool (confidence set by Python)
+==============================================================================
+--- driver DRV012 said 'reaching at 11:45' -> record_eta({'arrival_time': '11:45'})
+{
+  "shipment_id": "SHP1012",
+  "eta": "2026-08-04T11:45:00+05:30",
+  "confidence": "HIGH",
+  "needs_confirmation": false,
+  "message": "Recorded. If the driver wants a new slot, call slot_options."
+}
+--- driver DRV013 said 'I am late by one hour.' -> record_eta({'delay_minutes': 60})
+{
+  "shipment_id": "SHP1013",
+  "eta": "2026-08-04T11:00:00+05:30",
+  "confidence": "LOW",
+  "needs_confirmation": true,
+  "message": "Recorded as an estimate. Ask the driver to confirm the exact arrival time (e.g. 'Is that 11:00?') before requesting a slot. If they confirm, call record_eta again with that exact time."
+}
+--- driver DRV001 said 'around 12:45, between 12:30 and 13:00' -> record_eta({'arrival_time': '12:45', 'shipment_id': 'SHP1017'})
+{
+  "shipment_id": "SHP1017",
+  "eta": "2026-08-04T12:45:00+05:30",
+  "confidence": "LOW",
+  "needs_confirmation": true,
+  "message": "Recorded as an estimate. Ask the driver to confirm the exact arrival time (e.g. 'Is that 12:45?') before requesting a slot. If they confirm, call record_eta again with that exact time."
+}
+--- SQL: SELECT eta_update_id, shipment_id, source_type, declared_eta_ts, confidence_code, created_at FROM eta_updates WHERE eta_update_id LIKE 'ETA-%'
+eta_update_id | shipment_id | source_type | declared_eta_ts | confidence_code | created_at
+ETA-1B2634F71F | SHP1012 | DRIVER_DECLARED | 2026-08-04T11:45:00+05:30 | HIGH | 2026-08-04T09:40:00+05:30
+ETA-B77A21F459 | SHP1013 | DRIVER_DECLARED | 2026-08-04T11:00:00+05:30 | LOW | 2026-08-04T09:40:00+05:30
+ETA-29832F5DA5 | SHP1017 | DRIVER_DECLARED | 2026-08-04T12:45:00+05:30 | LOW | 2026-08-04T09:40:00+05:30
+
+==============================================================================
+D4  Feasibility per slot (services.slots.check_slots), horizon = ETA + 8 h
+==============================================================================
+
+### SHP1010: 16000 kg, needs REEFER, reefer=True, unload 55 min, ETA 10:55
+SLOT-JAI-003  D1 10:00-11:00 OCCUPIED  rejected: slot is occupied; starts before the truck can arrive; needs a reefer dock, D1 is standard; load needs refrigeration, D1 has none
+SLOT-JAI-017  D2 10:00-11:00 AVAILABLE rejected: starts before the truck can arrive; needs a reefer dock, D2 is standard; load needs refrigeration, D2 has none
+SLOT-JAI-031  D3 10:00-11:00 BLOCKED   rejected: slot is blocked; starts before the truck can arrive; needs a reefer dock, D3 is standard; load needs refrigeration, D3 has none
+SLOT-JAI-045  D4 10:00-11:00 OCCUPIED  rejected: slot is occupied; starts before the truck can arrive; needs a reefer dock, D4 is standard; load needs refrigeration, D4 has none
+SLOT-JAI-059  D5 10:00-11:00 AVAILABLE rejected: starts before the truck can arrive
+SLOT-JAI-004  D1 11:00-12:00 OCCUPIED  rejected: slot is occupied; needs a reefer dock, D1 is standard; load needs refrigeration, D1 has none
+SLOT-JAI-018  D2 11:00-12:00 OCCUPIED  rejected: slot is occupied; needs a reefer dock, D2 is standard; load needs refrigeration, D2 has none
+SLOT-JAI-032  D3 11:00-12:00 BLOCKED   rejected: slot is blocked; needs a reefer dock, D3 is standard; load needs refrigeration, D3 has none
+SLOT-JAI-046  D4 11:00-12:00 OCCUPIED  rejected: slot is occupied; needs a reefer dock, D4 is standard; load needs refrigeration, D4 has none
+SLOT-JAI-060  D5 11:00-12:00 OCCUPIED  rejected: slot is occupied
+SLOT-JAI-073  D6 11:00-12:30 OCCUPIED  rejected: slot is occupied; needs a reefer dock, D6 is heavy; load needs refrigeration, D6 has none
+SLOT-JAI-005  D1 12:00-13:00 OCCUPIED  rejected: slot is occupied; needs a reefer dock, D1 is standard; load needs refrigeration, D1 has none
+SLOT-JAI-019  D2 12:00-13:00 AVAILABLE rejected: needs a reefer dock, D2 is standard; load needs refrigeration, D2 has none
+SLOT-JAI-033  D3 12:00-13:00 BLOCKED   rejected: slot is blocked; needs a reefer dock, D3 is standard; load needs refrigeration, D3 has none
+SLOT-JAI-047  D4 12:00-13:00 BLOCKED   rejected: slot is blocked; needs a reefer dock, D4 is standard; load needs refrigeration, D4 has none
+SLOT-JAI-061  D5 12:00-13:00 AVAILABLE FEASIBLE
+SLOT-JAI-074  D6 12:30-14:00 AVAILABLE rejected: needs a reefer dock, D6 is heavy; load needs refrigeration, D6 has none
+SLOT-JAI-006  D1 13:00-14:00 AVAILABLE rejected: needs a reefer dock, D1 is standard; load needs refrigeration, D1 has none
+SLOT-JAI-020  D2 13:00-14:00 AVAILABLE rejected: needs a reefer dock, D2 is standard; load needs refrigeration, D2 has none
+SLOT-JAI-034  D3 13:00-14:00 AVAILABLE rejected: needs a reefer dock, D3 is standard; load needs refrigeration, D3 has none
+SLOT-JAI-048  D4 13:00-14:00 AVAILABLE rejected: needs a reefer dock, D4 is standard; load needs refrigeration, D4 has none
+SLOT-JAI-062  D5 13:00-14:00 AVAILABLE FEASIBLE
+SLOT-JAI-007  D1 14:00-15:00 AVAILABLE rejected: needs a reefer dock, D1 is standard; load needs refrigeration, D1 has none
+SLOT-JAI-021  D2 14:00-15:00 AVAILABLE rejected: needs a reefer dock, D2 is standard; load needs refrigeration, D2 has none
+SLOT-JAI-035  D3 14:00-15:00 AVAILABLE rejected: needs a reefer dock, D3 is standard; load needs refrigeration, D3 has none
+SLOT-JAI-049  D4 14:00-15:00 AVAILABLE rejected: needs a reefer dock, D4 is standard; load needs refrigeration, D4 has none
+SLOT-JAI-063  D5 14:00-15:00 AVAILABLE FEASIBLE
+SLOT-JAI-075  D6 14:00-15:30 AVAILABLE rejected: needs a reefer dock, D6 is heavy; load needs refrigeration, D6 has none
+SLOT-JAI-008  D1 15:00-16:00 AVAILABLE rejected: needs a reefer dock, D1 is standard; load needs refrigeration, D1 has none
+SLOT-JAI-022  D2 15:00-16:00 AVAILABLE rejected: needs a reefer dock, D2 is standard; load needs refrigeration, D2 has none
+SLOT-JAI-036  D3 15:00-16:00 AVAILABLE rejected: needs a reefer dock, D3 is standard; load needs refrigeration, D3 has none
+SLOT-JAI-050  D4 15:00-16:00 AVAILABLE rejected: needs a reefer dock, D4 is standard; load needs refrigeration, D4 has none
+SLOT-JAI-064  D5 15:00-16:00 AVAILABLE FEASIBLE
+SLOT-JAI-076  D6 15:30-17:00 AVAILABLE rejected: needs a reefer dock, D6 is heavy; load needs refrigeration, D6 has none
+SLOT-JAI-009  D1 16:00-17:00 AVAILABLE rejected: needs a reefer dock, D1 is standard; load needs refrigeration, D1 has none
+SLOT-JAI-023  D2 16:00-17:00 AVAILABLE rejected: needs a reefer dock, D2 is standard; load needs refrigeration, D2 has none
+SLOT-JAI-037  D3 16:00-17:00 AVAILABLE rejected: needs a reefer dock, D3 is standard; load needs refrigeration, D3 has none
+SLOT-JAI-051  D4 16:00-17:00 AVAILABLE rejected: needs a reefer dock, D4 is standard; load needs refrigeration, D4 has none
+SLOT-JAI-065  D5 16:00-17:00 AVAILABLE FEASIBLE
+SLOT-JAI-010  D1 17:00-18:00 AVAILABLE rejected: needs a reefer dock, D1 is standard; load needs refrigeration, D1 has none
+SLOT-JAI-024  D2 17:00-18:00 AVAILABLE rejected: needs a reefer dock, D2 is standard; load needs refrigeration, D2 has none
+SLOT-JAI-038  D3 17:00-18:00 AVAILABLE rejected: needs a reefer dock, D3 is standard; load needs refrigeration, D3 has none
+SLOT-JAI-052  D4 17:00-18:00 AVAILABLE rejected: needs a reefer dock, D4 is standard; load needs refrigeration, D4 has none
+SLOT-JAI-066  D5 17:00-18:00 OCCUPIED  rejected: slot is occupied
+SLOT-JAI-077  D6 17:00-18:30 AVAILABLE rejected: needs a reefer dock, D6 is heavy; load needs refrigeration, D6 has none
+SLOT-JAI-011  D1 18:00-19:00 AVAILABLE rejected: needs a reefer dock, D1 is standard; load needs refrigeration, D1 has none
+SLOT-JAI-025  D2 18:00-19:00 OCCUPIED  rejected: slot is occupied; needs a reefer dock, D2 is standard; load needs refrigeration, D2 has none
+SLOT-JAI-039  D3 18:00-19:00 AVAILABLE rejected: needs a reefer dock, D3 is standard; load needs refrigeration, D3 has none
+SLOT-JAI-053  D4 18:00-19:00 AVAILABLE rejected: needs a reefer dock, D4 is standard; load needs refrigeration, D4 has none
+SLOT-JAI-067  D5 18:00-19:00 BLOCKED   rejected: slot is blocked
+SLOT-JAI-078  D6 18:30-20:00 AVAILABLE rejected: needs a reefer dock, D6 is heavy; load needs refrigeration, D6 has none
+
+### SHP1015: 15000 kg, needs REEFER, reefer=True, unload 60 min, ETA 17:30
+SLOT-JAI-003  D1 10:00-11:00 OCCUPIED  rejected: slot is occupied; starts before the truck can arrive; needs a reefer dock, D1 is standard; load needs refrigeration, D1 has none
+SLOT-JAI-017  D2 10:00-11:00 AVAILABLE rejected: starts before the truck can arrive; needs a reefer dock, D2 is standard; load needs refrigeration, D2 has none
+SLOT-JAI-031  D3 10:00-11:00 BLOCKED   rejected: slot is blocked; starts before the truck can arrive; needs a reefer dock, D3 is standard; load needs refrigeration, D3 has none
+SLOT-JAI-045  D4 10:00-11:00 OCCUPIED  rejected: slot is occupied; starts before the truck can arrive; needs a reefer dock, D4 is standard; load needs refrigeration, D4 has none
+SLOT-JAI-059  D5 10:00-11:00 AVAILABLE rejected: starts before the truck can arrive
+SLOT-JAI-004  D1 11:00-12:00 OCCUPIED  rejected: slot is occupied; starts before the truck can arrive; needs a reefer dock, D1 is standard; load needs refrigeration, D1 has none
+SLOT-JAI-018  D2 11:00-12:00 OCCUPIED  rejected: slot is occupied; starts before the truck can arrive; needs a reefer dock, D2 is standard; load needs refrigeration, D2 has none
+SLOT-JAI-032  D3 11:00-12:00 BLOCKED   rejected: slot is blocked; starts before the truck can arrive; needs a reefer dock, D3 is standard; load needs refrigeration, D3 has none
+SLOT-JAI-046  D4 11:00-12:00 OCCUPIED  rejected: slot is occupied; starts before the truck can arrive; needs a reefer dock, D4 is standard; load needs refrigeration, D4 has none
+SLOT-JAI-060  D5 11:00-12:00 OCCUPIED  rejected: slot is occupied; starts before the truck can arrive
+SLOT-JAI-073  D6 11:00-12:30 OCCUPIED  rejected: slot is occupied; starts before the truck can arrive; needs a reefer dock, D6 is heavy; load needs refrigeration, D6 has none
+SLOT-JAI-005  D1 12:00-13:00 OCCUPIED  rejected: slot is occupied; starts before the truck can arrive; needs a reefer dock, D1 is standard; load needs refrigeration, D1 has none
+SLOT-JAI-019  D2 12:00-13:00 AVAILABLE rejected: starts before the truck can arrive; needs a reefer dock, D2 is standard; load needs refrigeration, D2 has none
+SLOT-JAI-033  D3 12:00-13:00 BLOCKED   rejected: slot is blocked; starts before the truck can arrive; needs a reefer dock, D3 is standard; load needs refrigeration, D3 has none
+SLOT-JAI-047  D4 12:00-13:00 BLOCKED   rejected: slot is blocked; starts before the truck can arrive; needs a reefer dock, D4 is standard; load needs refrigeration, D4 has none
+SLOT-JAI-061  D5 12:00-13:00 AVAILABLE rejected: starts before the truck can arrive
+SLOT-JAI-074  D6 12:30-14:00 AVAILABLE rejected: starts before the truck can arrive; needs a reefer dock, D6 is heavy; load needs refrigeration, D6 has none
+SLOT-JAI-006  D1 13:00-14:00 AVAILABLE rejected: starts before the truck can arrive; needs a reefer dock, D1 is standard; load needs refrigeration, D1 has none
+SLOT-JAI-020  D2 13:00-14:00 AVAILABLE rejected: starts before the truck can arrive; needs a reefer dock, D2 is standard; load needs refrigeration, D2 has none
+SLOT-JAI-034  D3 13:00-14:00 AVAILABLE rejected: starts before the truck can arrive; needs a reefer dock, D3 is standard; load needs refrigeration, D3 has none
+SLOT-JAI-048  D4 13:00-14:00 AVAILABLE rejected: starts before the truck can arrive; needs a reefer dock, D4 is standard; load needs refrigeration, D4 has none
+SLOT-JAI-062  D5 13:00-14:00 AVAILABLE rejected: starts before the truck can arrive
+SLOT-JAI-007  D1 14:00-15:00 AVAILABLE rejected: starts before the truck can arrive; needs a reefer dock, D1 is standard; load needs refrigeration, D1 has none
+SLOT-JAI-021  D2 14:00-15:00 AVAILABLE rejected: starts before the truck can arrive; needs a reefer dock, D2 is standard; load needs refrigeration, D2 has none
+SLOT-JAI-035  D3 14:00-15:00 AVAILABLE rejected: starts before the truck can arrive; needs a reefer dock, D3 is standard; load needs refrigeration, D3 has none
+SLOT-JAI-049  D4 14:00-15:00 AVAILABLE rejected: starts before the truck can arrive; needs a reefer dock, D4 is standard; load needs refrigeration, D4 has none
+SLOT-JAI-063  D5 14:00-15:00 AVAILABLE rejected: starts before the truck can arrive
+SLOT-JAI-075  D6 14:00-15:30 AVAILABLE rejected: starts before the truck can arrive; needs a reefer dock, D6 is heavy; load needs refrigeration, D6 has none
+SLOT-JAI-008  D1 15:00-16:00 AVAILABLE rejected: starts before the truck can arrive; needs a reefer dock, D1 is standard; load needs refrigeration, D1 has none
+SLOT-JAI-022  D2 15:00-16:00 AVAILABLE rejected: starts before the truck can arrive; needs a reefer dock, D2 is standard; load needs refrigeration, D2 has none
+SLOT-JAI-036  D3 15:00-16:00 AVAILABLE rejected: starts before the truck can arrive; needs a reefer dock, D3 is standard; load needs refrigeration, D3 has none
+SLOT-JAI-050  D4 15:00-16:00 AVAILABLE rejected: starts before the truck can arrive; needs a reefer dock, D4 is standard; load needs refrigeration, D4 has none
+SLOT-JAI-064  D5 15:00-16:00 AVAILABLE rejected: starts before the truck can arrive
+SLOT-JAI-076  D6 15:30-17:00 AVAILABLE rejected: starts before the truck can arrive; needs a reefer dock, D6 is heavy; load needs refrigeration, D6 has none
+SLOT-JAI-009  D1 16:00-17:00 AVAILABLE rejected: starts before the truck can arrive; needs a reefer dock, D1 is standard; load needs refrigeration, D1 has none
+SLOT-JAI-023  D2 16:00-17:00 AVAILABLE rejected: starts before the truck can arrive; needs a reefer dock, D2 is standard; load needs refrigeration, D2 has none
+SLOT-JAI-037  D3 16:00-17:00 AVAILABLE rejected: starts before the truck can arrive; needs a reefer dock, D3 is standard; load needs refrigeration, D3 has none
+SLOT-JAI-051  D4 16:00-17:00 AVAILABLE rejected: starts before the truck can arrive; needs a reefer dock, D4 is standard; load needs refrigeration, D4 has none
+SLOT-JAI-065  D5 16:00-17:00 AVAILABLE rejected: starts before the truck can arrive
+SLOT-JAI-010  D1 17:00-18:00 AVAILABLE rejected: starts before the truck can arrive; needs a reefer dock, D1 is standard; load needs refrigeration, D1 has none
+SLOT-JAI-024  D2 17:00-18:00 AVAILABLE rejected: starts before the truck can arrive; needs a reefer dock, D2 is standard; load needs refrigeration, D2 has none
+SLOT-JAI-038  D3 17:00-18:00 AVAILABLE rejected: starts before the truck can arrive; needs a reefer dock, D3 is standard; load needs refrigeration, D3 has none
+SLOT-JAI-052  D4 17:00-18:00 AVAILABLE rejected: starts before the truck can arrive; needs a reefer dock, D4 is standard; load needs refrigeration, D4 has none
+SLOT-JAI-066  D5 17:00-18:00 OCCUPIED  rejected: slot is occupied; starts before the truck can arrive
+SLOT-JAI-077  D6 17:00-18:30 AVAILABLE rejected: starts before the truck can arrive; needs a reefer dock, D6 is heavy; load needs refrigeration, D6 has none
+SLOT-JAI-011  D1 18:00-19:00 AVAILABLE rejected: needs a reefer dock, D1 is standard; load needs refrigeration, D1 has none
+SLOT-JAI-025  D2 18:00-19:00 OCCUPIED  rejected: slot is occupied; needs a reefer dock, D2 is standard; load needs refrigeration, D2 has none
+SLOT-JAI-039  D3 18:00-19:00 AVAILABLE rejected: needs a reefer dock, D3 is standard; load needs refrigeration, D3 has none
+SLOT-JAI-053  D4 18:00-19:00 AVAILABLE rejected: needs a reefer dock, D4 is standard; load needs refrigeration, D4 has none
+SLOT-JAI-067  D5 18:00-19:00 BLOCKED   rejected: slot is blocked
+SLOT-JAI-078  D6 18:30-20:00 AVAILABLE rejected: needs a reefer dock, D6 is heavy; load needs refrigeration, D6 has none
+SLOT-JAI-012  D1 19:00-20:00 AVAILABLE rejected: needs a reefer dock, D1 is standard; load needs refrigeration, D1 has none
+SLOT-JAI-026  D2 19:00-20:00 AVAILABLE rejected: needs a reefer dock, D2 is standard; load needs refrigeration, D2 has none
+SLOT-JAI-040  D3 19:00-20:00 AVAILABLE rejected: needs a reefer dock, D3 is standard; load needs refrigeration, D3 has none
+SLOT-JAI-054  D4 19:00-20:00 AVAILABLE rejected: needs a reefer dock, D4 is standard; load needs refrigeration, D4 has none
+SLOT-JAI-068  D5 19:00-20:00 BLOCKED   rejected: slot is blocked
+SLOT-JAI-013  D1 20:00-21:00 AVAILABLE rejected: needs a reefer dock, D1 is standard; load needs refrigeration, D1 has none
+SLOT-JAI-027  D2 20:00-21:00 AVAILABLE rejected: needs a reefer dock, D2 is standard; load needs refrigeration, D2 has none
+SLOT-JAI-041  D3 20:00-21:00 AVAILABLE rejected: needs a reefer dock, D3 is standard; load needs refrigeration, D3 has none
+SLOT-JAI-055  D4 20:00-21:00 AVAILABLE rejected: needs a reefer dock, D4 is standard; load needs refrigeration, D4 has none
+SLOT-JAI-069  D5 20:00-21:00 BLOCKED   rejected: slot is blocked
+SLOT-JAI-079  D6 20:00-21:30 AVAILABLE rejected: needs a reefer dock, D6 is heavy; load needs refrigeration, D6 has none
+SLOT-JAI-014  D1 21:00-22:00 AVAILABLE rejected: needs a reefer dock, D1 is standard; load needs refrigeration, D1 has none
+SLOT-JAI-028  D2 21:00-22:00 AVAILABLE rejected: needs a reefer dock, D2 is standard; load needs refrigeration, D2 has none
+SLOT-JAI-042  D3 21:00-22:00 AVAILABLE rejected: needs a reefer dock, D3 is standard; load needs refrigeration, D3 has none
+SLOT-JAI-056  D4 21:00-22:00 AVAILABLE rejected: needs a reefer dock, D4 is standard; load needs refrigeration, D4 has none
+SLOT-JAI-070  D5 21:00-22:00 BLOCKED   rejected: slot is blocked
+
+### SHP1016: 31000 kg, needs HEAVY, reefer=False, unload 90 min, ETA 12:00
+SLOT-JAI-003  D1 10:00-11:00 OCCUPIED  rejected: slot is occupied; starts before the truck can arrive; needs a heavy dock, D1 is standard; load 31000 kg exceeds D1 limit 20000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-017  D2 10:00-11:00 AVAILABLE rejected: starts before the truck can arrive; needs a heavy dock, D2 is standard; load 31000 kg exceeds D2 limit 25000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-031  D3 10:00-11:00 BLOCKED   rejected: slot is blocked; starts before the truck can arrive; needs a heavy dock, D3 is standard; load 31000 kg exceeds D3 limit 20000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-045  D4 10:00-11:00 OCCUPIED  rejected: slot is occupied; starts before the truck can arrive; needs a heavy dock, D4 is standard; load 31000 kg exceeds D4 limit 25000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-059  D5 10:00-11:00 AVAILABLE rejected: starts before the truck can arrive; needs a heavy dock, D5 is reefer; load 31000 kg exceeds D5 limit 22000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-004  D1 11:00-12:00 OCCUPIED  rejected: slot is occupied; starts before the truck can arrive; needs a heavy dock, D1 is standard; load 31000 kg exceeds D1 limit 20000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-018  D2 11:00-12:00 OCCUPIED  rejected: slot is occupied; starts before the truck can arrive; needs a heavy dock, D2 is standard; load 31000 kg exceeds D2 limit 25000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-032  D3 11:00-12:00 BLOCKED   rejected: slot is blocked; starts before the truck can arrive; needs a heavy dock, D3 is standard; load 31000 kg exceeds D3 limit 20000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-046  D4 11:00-12:00 OCCUPIED  rejected: slot is occupied; starts before the truck can arrive; needs a heavy dock, D4 is standard; load 31000 kg exceeds D4 limit 25000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-060  D5 11:00-12:00 OCCUPIED  rejected: slot is occupied; starts before the truck can arrive; needs a heavy dock, D5 is reefer; load 31000 kg exceeds D5 limit 22000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-073  D6 11:00-12:30 OCCUPIED  rejected: slot is occupied; starts before the truck can arrive
+SLOT-JAI-005  D1 12:00-13:00 OCCUPIED  rejected: slot is occupied; needs a heavy dock, D1 is standard; load 31000 kg exceeds D1 limit 20000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-019  D2 12:00-13:00 AVAILABLE rejected: needs a heavy dock, D2 is standard; load 31000 kg exceeds D2 limit 25000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-033  D3 12:00-13:00 BLOCKED   rejected: slot is blocked; needs a heavy dock, D3 is standard; load 31000 kg exceeds D3 limit 20000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-047  D4 12:00-13:00 BLOCKED   rejected: slot is blocked; needs a heavy dock, D4 is standard; load 31000 kg exceeds D4 limit 25000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-061  D5 12:00-13:00 AVAILABLE rejected: needs a heavy dock, D5 is reefer; load 31000 kg exceeds D5 limit 22000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-074  D6 12:30-14:00 AVAILABLE FEASIBLE
+SLOT-JAI-006  D1 13:00-14:00 AVAILABLE rejected: needs a heavy dock, D1 is standard; load 31000 kg exceeds D1 limit 20000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-020  D2 13:00-14:00 AVAILABLE rejected: needs a heavy dock, D2 is standard; load 31000 kg exceeds D2 limit 25000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-034  D3 13:00-14:00 AVAILABLE rejected: needs a heavy dock, D3 is standard; load 31000 kg exceeds D3 limit 20000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-048  D4 13:00-14:00 AVAILABLE rejected: needs a heavy dock, D4 is standard; load 31000 kg exceeds D4 limit 25000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-062  D5 13:00-14:00 AVAILABLE rejected: needs a heavy dock, D5 is reefer; load 31000 kg exceeds D5 limit 22000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-007  D1 14:00-15:00 AVAILABLE rejected: needs a heavy dock, D1 is standard; load 31000 kg exceeds D1 limit 20000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-021  D2 14:00-15:00 AVAILABLE rejected: needs a heavy dock, D2 is standard; load 31000 kg exceeds D2 limit 25000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-035  D3 14:00-15:00 AVAILABLE rejected: needs a heavy dock, D3 is standard; load 31000 kg exceeds D3 limit 20000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-049  D4 14:00-15:00 AVAILABLE rejected: needs a heavy dock, D4 is standard; load 31000 kg exceeds D4 limit 25000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-063  D5 14:00-15:00 AVAILABLE rejected: needs a heavy dock, D5 is reefer; load 31000 kg exceeds D5 limit 22000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-075  D6 14:00-15:30 AVAILABLE FEASIBLE
+SLOT-JAI-008  D1 15:00-16:00 AVAILABLE rejected: needs a heavy dock, D1 is standard; load 31000 kg exceeds D1 limit 20000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-022  D2 15:00-16:00 AVAILABLE rejected: needs a heavy dock, D2 is standard; load 31000 kg exceeds D2 limit 25000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-036  D3 15:00-16:00 AVAILABLE rejected: needs a heavy dock, D3 is standard; load 31000 kg exceeds D3 limit 20000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-050  D4 15:00-16:00 AVAILABLE rejected: needs a heavy dock, D4 is standard; load 31000 kg exceeds D4 limit 25000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-064  D5 15:00-16:00 AVAILABLE rejected: needs a heavy dock, D5 is reefer; load 31000 kg exceeds D5 limit 22000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-076  D6 15:30-17:00 AVAILABLE FEASIBLE
+SLOT-JAI-009  D1 16:00-17:00 AVAILABLE rejected: needs a heavy dock, D1 is standard; load 31000 kg exceeds D1 limit 20000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-023  D2 16:00-17:00 AVAILABLE rejected: needs a heavy dock, D2 is standard; load 31000 kg exceeds D2 limit 25000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-037  D3 16:00-17:00 AVAILABLE rejected: needs a heavy dock, D3 is standard; load 31000 kg exceeds D3 limit 20000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-051  D4 16:00-17:00 AVAILABLE rejected: needs a heavy dock, D4 is standard; load 31000 kg exceeds D4 limit 25000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-065  D5 16:00-17:00 AVAILABLE rejected: needs a heavy dock, D5 is reefer; load 31000 kg exceeds D5 limit 22000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-010  D1 17:00-18:00 AVAILABLE rejected: needs a heavy dock, D1 is standard; load 31000 kg exceeds D1 limit 20000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-024  D2 17:00-18:00 AVAILABLE rejected: needs a heavy dock, D2 is standard; load 31000 kg exceeds D2 limit 25000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-038  D3 17:00-18:00 AVAILABLE rejected: needs a heavy dock, D3 is standard; load 31000 kg exceeds D3 limit 20000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-052  D4 17:00-18:00 AVAILABLE rejected: needs a heavy dock, D4 is standard; load 31000 kg exceeds D4 limit 25000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-066  D5 17:00-18:00 OCCUPIED  rejected: slot is occupied; needs a heavy dock, D5 is reefer; load 31000 kg exceeds D5 limit 22000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-077  D6 17:00-18:30 AVAILABLE FEASIBLE
+SLOT-JAI-011  D1 18:00-19:00 AVAILABLE rejected: needs a heavy dock, D1 is standard; load 31000 kg exceeds D1 limit 20000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-025  D2 18:00-19:00 OCCUPIED  rejected: slot is occupied; needs a heavy dock, D2 is standard; load 31000 kg exceeds D2 limit 25000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-039  D3 18:00-19:00 AVAILABLE rejected: needs a heavy dock, D3 is standard; load 31000 kg exceeds D3 limit 20000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-053  D4 18:00-19:00 AVAILABLE rejected: needs a heavy dock, D4 is standard; load 31000 kg exceeds D4 limit 25000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-067  D5 18:00-19:00 BLOCKED   rejected: slot is blocked; needs a heavy dock, D5 is reefer; load 31000 kg exceeds D5 limit 22000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-078  D6 18:30-20:00 AVAILABLE FEASIBLE
+SLOT-JAI-012  D1 19:00-20:00 AVAILABLE rejected: needs a heavy dock, D1 is standard; load 31000 kg exceeds D1 limit 20000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-026  D2 19:00-20:00 AVAILABLE rejected: needs a heavy dock, D2 is standard; load 31000 kg exceeds D2 limit 25000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-040  D3 19:00-20:00 AVAILABLE rejected: needs a heavy dock, D3 is standard; load 31000 kg exceeds D3 limit 20000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-054  D4 19:00-20:00 AVAILABLE rejected: needs a heavy dock, D4 is standard; load 31000 kg exceeds D4 limit 25000 kg; unload needs 90 min, slot is 60 min
+SLOT-JAI-068  D5 19:00-20:00 BLOCKED   rejected: slot is blocked; needs a heavy dock, D5 is reefer; load 31000 kg exceeds D5 limit 22000 kg; unload needs 90 min, slot is 60 min
+
+==============================================================================
+D5/D6/D7  Five trucks request SLOT-JAI-019 (D2 12:00-13:00) in one window
+==============================================================================
+decision_window_seconds = 10
+--- SQL: SELECT slot_id, dock_code, slot_start_ts, availability_status FROM v_slot_availability WHERE slot_id = ?
+slot_id | dock_code | slot_start_ts | availability_status
+SLOT-JAI-019 | D2 | 2026-08-04T12:00:00+05:30 | AVAILABLE
+--- t0+0s request_slot(SLOT-JAI-019) driver=DRV006 shipment=SHP1006
+{
+  "status": "PENDING",
+  "slot": {
+    "slot_id": "SLOT-JAI-019",
+    "dock": "D2",
+    "start": "2026-08-04T12:00:00+05:30",
+    "end": "2026-08-04T13:00:00+05:30"
+  },
+  "message": "Request received. Other trucks may want this slot. Tell the driver the decision will appear here as a notification in a few seconds, so they don't need to ask again. Do not call check_my_request now."
+}
+--- t0+1s request_slot(SLOT-JAI-019) driver=DRV012 shipment=SHP1012
+{
+  "status": "PENDING",
+  "slot": {
+    "slot_id": "SLOT-JAI-019",
+    "dock": "D2",
+    "start": "2026-08-04T12:00:00+05:30",
+    "end": "2026-08-04T13:00:00+05:30"
+  },
+  "message": "Request received. Other trucks may want this slot. Tell the driver the decision will appear here as a notification in a few seconds, so they don't need to ask again. Do not call check_my_request now."
+}
+--- t0+2s request_slot(SLOT-JAI-019) driver=DRV013 shipment=SHP1013
+{
+  "status": "PENDING",
+  "slot": {
+    "slot_id": "SLOT-JAI-019",
+    "dock": "D2",
+    "start": "2026-08-04T12:00:00+05:30",
+    "end": "2026-08-04T13:00:00+05:30"
+  },
+  "message": "Request received. Other trucks may want this slot. Tell the driver the decision will appear here as a notification in a few seconds, so they don't need to ask again. Do not call check_my_request now."
+}
+--- t0+3s request_slot(SLOT-JAI-019) driver=DRV014 shipment=SHP1014
+{
+  "error": "SLOT-JAI-019 can't be booked: unload needs 75 min, slot is 60 min"
+}
+--- t0+4s request_slot(SLOT-JAI-019) driver=DRV009 shipment=SHP1009
+{
+  "error": "SLOT-JAI-019 can't be booked: unload needs 75 min, slot is 60 min"
+}
+
+==============================================================================
+D5  While the window is open: is the slot still 'available' to others?
+==============================================================================
+--- slot_options(driver=DRV012) inside the window
+{
+  "shipment_id": "SHP1012",
+  "options": [
+    {
+      "slot_id": "SLOT-JAI-019",
+      "dock": "D2",
+      "start": "2026-08-04T12:00:00+05:30",
+      "end": "2026-08-04T13:00:00+05:30"
+    },
+    {
+      "slot_id": "SLOT-JAI-006",
+      "dock": "D1",
+      "start": "2026-08-04T13:00:00+05:30",
+      "end": "2026-08-04T14:00:00+05:30"
+    },
+    {
+      "slot_id": "SLOT-JAI-020",
+      "dock": "D2",
+      "start": "2026-08-04T13:00:00+05:30",
+      "end": "2026-08-04T14:00:00+05:30"
+    }
+  ]
+}
+--- SQL: SELECT request_seq, shipment_id, status, requested_at, decide_after FROM slot_requests ORDER BY request_seq
+request_seq | shipment_id | status | requested_at | decide_after
+1 | SHP1006 | PENDING | 2026-08-04T04:10:00+00:00 | 2026-08-04T04:10:10+00:00
+2 | SHP1012 | PENDING | 2026-08-04T04:10:01+00:00 | 2026-08-04T04:10:10+00:00
+3 | SHP1013 | PENDING | 2026-08-04T04:10:02+00:00 | 2026-08-04T04:10:10+00:00
+resolve_slot() at t0+5s (window open) -> nothing decided:
+--- SQL: SELECT request_seq, status FROM slot_requests ORDER BY request_seq
+request_seq | status
+1 | PENDING
+2 | PENDING
+3 | PENDING
+
+==============================================================================
+D7  Window closes: resolve_slot() ranks and decides
+==============================================================================
+--- SQL: SELECT r.request_seq, r.shipment_id, s.priority_code, r.status, r.offered_slot_id, r.decision_note FROM slot_requests r JOIN shipments s ON s.shipment_id = r.shipment_id ORDER BY r.request_seq
+request_seq | shipment_id | priority_code | status | offered_slot_id | decision_note
+1 | SHP1006 | HIGH | WON | NULL | ranked first
+2 | SHP1012 | NORMAL | LOST | SLOT-JAI-006 | another truck was ranked ahead on: priority
+3 | SHP1013 | NORMAL | LOST | SLOT-JAI-006 | another truck was ranked ahead on: priority
+--- SQL: SELECT driver_id, request_seq, kind, message_text FROM notifications ORDER BY notification_id
+driver_id | request_seq | kind | message_text
+DRV006 | 1 | SLOT_CONFIRMED | ✅ Confirmed: dock D2, 12:00–13:00 is booked for shipment SHP1006.
+DRV013 | 3 | SLOT_NOT_BOOKED | ❌ Not booked: dock D2, 12:00–13:00. Reason: another truck was ranked ahead on: priority. Next valid slot: dock D1, 13:00–14:00. Tap it below or reply 'yes' to request it.
+DRV012 | 2 | SLOT_NOT_BOOKED | ❌ Not booked: dock D2, 12:00–13:00. Reason: another truck was ranked ahead on: priority. Next valid slot: dock D1, 13:00–14:00. Tap it below or reply 'yes' to request it.
+--- SQL: SELECT appointment_id, shipment_id, slot_id, appointment_status, is_current, booking_source FROM appointments WHERE slot_id = ?
+appointment_id | shipment_id | slot_id | appointment_status | is_current | booking_source
+APT1018 | SHP1018 | SLOT-JAI-019 | NO_SHOW | 0 | PLANNER
+APT-F224F37AB1 | SHP1006 | SLOT-JAI-019 | CONFIRMED | 1 | DRIVER_CHAT
+
+==============================================================================
+D7  The two CRITICAL trucks that could not enter the contest: what they get instead
+==============================================================================
+--- slot_options(driver=DRV009, shipment=SHP1009)
+{
+  "shipment_id": "SHP1009",
+  "options": [],
+  "escalated": true,
+  "message": "No valid slot is open. Support has this delivery. Do not offer or request slots for it. Tell the driver our support team has been told and will contact them. You can still answer questions about the shipment."
+}
+--- slot_options(driver=DRV014, shipment=SHP1014)
+{
+  "shipment_id": "SHP1014",
+  "options": [],
+  "escalated": true,
+  "message": "No valid slot is open. Support has this delivery. Do not offer or request slots for it. Tell the driver our support team has been told and will contact them. You can still answer questions about the shipment."
+}
+
+==============================================================================
+D9  Cancellation: SHP1006's old appointment after it won 12:00
+==============================================================================
+--- SQL: SELECT appointment_id, slot_id, appointment_status, is_current, cancellation_reason FROM appointments WHERE shipment_id = 'SHP1006'
+appointment_id | slot_id | appointment_status | is_current | cancellation_reason
+APT1006 | SLOT-JAI-045 | CANCELLED | 0 | Rebooked to SLOT-JAI-019 via driver chat
+APT-F224F37AB1 | SLOT-JAI-019 | CONFIRMED | 1 | NULL
+--- SQL: SELECT slot_id, dock_code, slot_start_ts, availability_status FROM v_slot_availability WHERE slot_id = ?
+slot_id | dock_code | slot_start_ts | availability_status
+SLOT-JAI-045 | D4 | 2026-08-04T10:00:00+05:30 | AVAILABLE
+
+==============================================================================
+D9  Stale option: DRV012 asks again for the slot that was just given away
+==============================================================================
+--- request_slot(SLOT-JAI-019) driver=DRV012 after the decision
+{
+  "error": "SLOT-JAI-019 can't be booked: slot is occupied"
+}
+
+==============================================================================
+D9  Retries: same request twice, resolve twice, book twice
+==============================================================================
+--- first request_slot
+{
+  "status": "PENDING",
+  "slot": {
+    "slot_id": "SLOT-JAI-006",
+    "dock": "D1",
+    "start": "2026-08-04T13:00:00+05:30",
+    "end": "2026-08-04T14:00:00+05:30"
+  },
+  "message": "Request received. Other trucks may want this slot. Tell the driver the decision will appear here as a notification in a few seconds, so they don't need to ask again. Do not call check_my_request now."
+}
+--- same request_slot again (retry)
+{
+  "status": "PENDING",
+  "slot": {
+    "slot_id": "SLOT-JAI-006",
+    "dock": "D1",
+    "start": "2026-08-04T13:00:00+05:30",
+    "end": "2026-08-04T14:00:00+05:30"
+  },
+  "message": "Request received. Other trucks may want this slot. Tell the driver the decision will appear here as a notification in a few seconds, so they don't need to ask again. Do not call check_my_request now."
+}
+--- SQL: SELECT request_seq, shipment_id, slot_id, status FROM slot_requests WHERE shipment_id = 'SHP1013' ORDER BY request_seq
+request_seq | shipment_id | slot_id | status
+3 | SHP1013 | SLOT-JAI-019 | LOST
+4 | SHP1013 | SLOT-JAI-006 | PENDING
+resolve_slot(SLOT-JAI-019) called twice more: notifications 3 -> 3
+book_slot(SHP1006, SLOT-JAI-019) again -> returns existing APT-F224F37AB1 (retry, nothing written)
+
+==============================================================================
+D9  Duplicate driver message: seed THR001 (wa-9001) and THR009 (wa-9009)
+==============================================================================
+--- SQL: SELECT chat_message_id, thread_id, external_message_id, is_duplicate, message_text FROM chat_messages WHERE chat_message_id IN ('MSG001','MSG015')
+chat_message_id | thread_id | external_message_id | is_duplicate | message_text
+MSG001 | THR001 | wa-9001 | 0 | Traffic after Shahpura. Reaching around 11:20. Any slot after 12?
+MSG015 | THR009 | wa-9009 | 1 | Traffic after Shahpura. Reaching around 11:20. Any slot after 12?
+record_driver_message(THR001, ext=wa-9001-replay)        -> is_retry=False
+record_driver_message(THR001, ext=wa-9001-replay) again  -> is_retry=True
+record_driver_message(THR009, ext=wa-9009-replay, same text) -> is_retry=False
+(ids get a '-replay' suffix because MSG001/MSG015 already hold wa-9001/wa-9009)
+
+==============================================================================
+D10  No feasible slot: SHP1015 (reefer, ETA 18:30, D5 maintenance 18:00-22:00)
+==============================================================================
+--- slot_options(driver=DRV015)
+{
+  "shipment_id": "SHP1015",
+  "options": [],
+  "escalated": true,
+  "message": "No valid slot is open. Support has this delivery. Do not offer or request slots for it. Tell the driver our support team has been told and will contact them. You can still answer questions about the shipment."
+}
+--- slot_options(driver=DRV015) again
+{
+  "shipment_id": "SHP1015",
+  "escalated": true,
+  "message": "Support has this delivery. Do not offer or request slots for it. Tell the driver our support team has been told and will contact them. You can still answer questions about the shipment."
+}
+--- SQL: SELECT escalation_id, driver_id, thread_id, shipment_id, level, category, severity, status, dedupe_key, summary FROM escalations
+escalation_id | driver_id | thread_id | shipment_id | level | category | severity | status | dedupe_key | summary
+1 | DRV015 | THR005 | SHP1015 | HANDOFF | NO_VALID_SLOT | HIGH | OPEN | NO_VALID_SLOT:shipment:SHP1015 | Mohammed Salim (DRV015), shipment SHP1015 (HIGH). No valid dock slot is open for this load (no feasible slot after ETA 17:30). Needs a manual slot.
+--- request_slot(SLOT-JAI-061) driver=DRV015 while the hand-off is open
+{
+  "error": "Our support team is handling this delivery now, so I can't request a slot. They will contact you."
+}
+
+==============================================================================
+D11  Preferred slot not granted: refusal at request time
+==============================================================================
+--- request_slot(SLOT-JAI-001) driver=DRV012  # D1 08:00, before ETA
+{
+  "error": "SLOT-JAI-001 can't be booked: starts before the truck can arrive"
+}
+--- request_slot(SLOT-JAI-061) driver=DRV012  # reefer dock D5
+{
+  "error": "SLOT-JAI-061 can't be booked: needs a standard dock, D5 is reefer"
+}
+--- request_slot(SLOT-JAI-047) driver=DRV012  # blocked by the scenario
+{
+  "error": "SLOT-JAI-047 can't be booked: slot is blocked"
+}

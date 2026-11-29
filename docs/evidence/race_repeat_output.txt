@@ -1,0 +1,19 @@
+$ uv run python scripts/race_repeat.py 50
+slot=SLOT-JAI-019  contenders N=7  rounds=50  business_now=2026-08-04 09:40:00+05:30
+
+[book] passed 50/50 rounds (exactly 1 winner, 1 active appointment on SLOT-JAI-019, no slot with >1 active)
+[book] outcome totals over all rounds: {'refused:recheck': 300, 'won': 50}
+
+[index_only] passed 50/50 rounds (exactly 1 winner, 1 active appointment on SLOT-JAI-019, no slot with >1 active)
+[index_only] outcome totals over all rounds: {'refused:index': 300, 'won': 50}
+
+[contest] passed 50/50 rounds (exactly 1 winner, 1 active appointment on SLOT-JAI-019, no slot with >1 active)
+[contest] outcome totals over all rounds: {'LOST': 300, 'WON': 50}
+
+final check after last round:
+SELECT slot_id, COUNT(*) AS active
+FROM appointments
+WHERE appointment_status IN ('PENDING_CONFIRMATION','CONFIRMED','IN_PROGRESS')
+GROUP BY slot_id HAVING COUNT(*) > 1
+rows: 0
+exit code: 0

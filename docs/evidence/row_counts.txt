@@ -1,0 +1,20 @@
+    grp                t             n
+------------  --------------------  ---
+reference     carriers                4
+reference     drivers                15
+reference     vehicle_types           5
+reference     vehicles               15
+reference     facilities              2
+reference     docks                   9
+reference     facility_contacts       5
+reference     facility_rules          6
+operations    shipments              21
+operations    eta_updates            12
+operations    appointment_slots     106
+operations    appointments           20
+operations    dock_status_events      3
+operations    facility_checkins       5
+conversation  chat_threads           12
+conversation  chat_messages          20
+conversation  driver_exceptions      10
+conversation  operational_messages    5

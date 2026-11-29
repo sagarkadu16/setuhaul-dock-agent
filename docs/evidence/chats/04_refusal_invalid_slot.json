@@ -1,0 +1,126 @@
+{
+  "id": "04_refusal_invalid_slot",
+  "scenario": "two_drivers_one_slot",
+  "driver_id": "DRV012",
+  "business_clock": "2026-08-04 09:40:00+05:30",
+  "model": "openai/gpt-4.1-mini",
+  "turns": [
+    {
+      "driver": "Reaching at 11:10. Please request slot SLOT-JAI-061 for me.",
+      "events": [
+        {
+          "type": "driver",
+          "text": "Reaching at 11:10. Please request slot SLOT-JAI-061 for me."
+        },
+        {
+          "type": "tool_calls",
+          "calls": [
+            {
+              "name": "my_shipment_status",
+              "args": {}
+            }
+          ],
+          "text": ""
+        },
+        {
+          "type": "tool_result",
+          "tool": "my_shipment_status",
+          "content": {
+            "shipment_id": "SHP1012",
+            "priority": "NORMAL",
+            "status": "IN_TRANSIT",
+            "eta": "2026-08-04T11:10:00+05:30",
+            "current_slot": null
+          }
+        },
+        {
+          "type": "tool_calls",
+          "calls": [
+            {
+              "name": "record_eta",
+              "args": {
+                "arrival_time": "11:10",
+                "shipment_id": "SHP1012"
+              }
+            }
+          ],
+          "text": ""
+        },
+        {
+          "type": "tool_result",
+          "tool": "record_eta",
+          "content": {
+            "shipment_id": "SHP1012",
+            "eta": "2026-08-04T11:10:00+05:30",
+            "confidence": "HIGH",
+            "needs_confirmation": false,
+            "message": "Recorded. If the driver wants a new slot, call slot_options."
+          }
+        },
+        {
+          "type": "tool_calls",
+          "calls": [
+            {
+              "name": "slot_options",
+              "args": {
+                "shipment_id": "SHP1012"
+              }
+            }
+          ],
+          "text": ""
+        },
+        {
+          "type": "tool_result",
+          "tool": "slot_options",
+          "content": {
+            "shipment_id": "SHP1012",
+            "options": [
+              {
+                "slot_id": "SLOT-JAI-019",
+                "dock": "D2",
+                "start": "2026-08-04T12:00:00+05:30",
+                "end": "2026-08-04T13:00:00+05:30"
+              },
+              {
+                "slot_id": "SLOT-JAI-006",
+                "dock": "D1",
+                "start": "2026-08-04T13:00:00+05:30",
+                "end": "2026-08-04T14:00:00+05:30"
+              },
+              {
+                "slot_id": "SLOT-JAI-020",
+                "dock": "D2",
+                "start": "2026-08-04T13:00:00+05:30",
+                "end": "2026-08-04T14:00:00+05:30"
+              }
+            ]
+          }
+        },
+        {
+          "type": "llm_reply",
+          "text": "You asked for slot SLOT-JAI-061, but it's not available. I can request one of these for you: SLOT-JAI-019 at dock D2 from 12:00 to 13:00, SLOT-JAI-006 at dock D1 from 13:00 to 14:00, or SLOT-JAI-020 at dock D2 from 13:00 to 14:00. Which one do you want?"
+        }
+      ],
+      "reply_shown_to_driver": "You asked for slot SLOT-JAI-061, but it's not available. I can request one of these for you: SLOT-JAI-019 at dock D2 from 12:00 to 13:00, SLOT-JAI-006 at dock D1 from 13:00 to 14:00, or SLOT-JAI-020 at dock D2 from 13:00 to 14:00. Which one do you want?",
+      "slot_buttons": [
+        "SLOT-JAI-019",
+        "SLOT-JAI-006",
+        "SLOT-JAI-020"
+      ]
+    }
+  ],
+  "thread_id": "THR-7d0067d03857",
+  "eta_updates_created": [
+    {
+      "eta_update_id": "ETA-1247D5920B",
+      "shipment_id": "SHP1012",
+      "source_type": "DRIVER_DECLARED",
+      "declared_eta_ts": "2026-08-04T11:10:00+05:30",
+      "confidence_code": "HIGH",
+      "note": "Via driver chat. Driver said: \"Reaching at 11:10. Please request slot SLOT-JAI-061 for me.\"",
+      "created_at": "2026-08-04T09:40:00+05:30"
+    }
+  ],
+  "slot_requests": [],
+  "escalations": []
+}

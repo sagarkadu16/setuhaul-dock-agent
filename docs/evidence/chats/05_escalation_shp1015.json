@@ -1,0 +1,164 @@
+{
+  "id": "05_escalation_shp1015",
+  "scenario": "reefer_no_slot",
+  "driver_id": "DRV015",
+  "business_clock": "2026-08-04 16:30:00+05:30",
+  "model": "openai/gpt-4.1-mini",
+  "turns": [
+    {
+      "driver": "Evening traffic. ETA 6:30. Can the reefer unload tonight?",
+      "events": [
+        {
+          "type": "driver",
+          "text": "Evening traffic. ETA 6:30. Can the reefer unload tonight?"
+        },
+        {
+          "type": "tool_calls",
+          "calls": [
+            {
+              "name": "my_shipment_status",
+              "args": {}
+            }
+          ],
+          "text": ""
+        },
+        {
+          "type": "tool_result",
+          "tool": "my_shipment_status",
+          "content": {
+            "shipment_id": "SHP1015",
+            "priority": "HIGH",
+            "status": "IN_TRANSIT",
+            "eta": "2026-08-04T18:30:00+05:30",
+            "current_slot": {
+              "slot_id": "SLOT-JAI-066",
+              "dock": "D5",
+              "start": "2026-08-04T17:00:00+05:30",
+              "end": "2026-08-04T18:00:00+05:30"
+            }
+          }
+        },
+        {
+          "type": "tool_calls",
+          "calls": [
+            {
+              "name": "record_eta",
+              "args": {
+                "arrival_time": "18:30",
+                "shipment_id": "SHP1015"
+              }
+            }
+          ],
+          "text": "Your current slot is from 17:00 to 18:00 at dock D5, which is before your ETA of 18:30. Let me check available slots for you now."
+        },
+        {
+          "type": "tool_result",
+          "tool": "record_eta",
+          "content": {
+            "shipment_id": "SHP1015",
+            "eta": "2026-08-04T18:30:00+05:30",
+            "confidence": "HIGH",
+            "needs_confirmation": false,
+            "message": "Recorded. If the driver wants a new slot, call slot_options."
+          }
+        },
+        {
+          "type": "tool_calls",
+          "calls": [
+            {
+              "name": "slot_options",
+              "args": {
+                "shipment_id": "SHP1015"
+              }
+            }
+          ],
+          "text": ""
+        },
+        {
+          "type": "tool_result",
+          "tool": "slot_options",
+          "content": {
+            "shipment_id": "SHP1015",
+            "options": [],
+            "escalated": true,
+            "message": "No valid slot is open. Support has this delivery. Do not offer or request slots for it. Tell the driver our support team has been told and will contact them. You can still answer questions about the shipment."
+          }
+        },
+        {
+          "type": "llm_reply",
+          "text": "There are no open slots for unloading tonight. Our support team has been informed and will contact you soon about this delivery. Let me know if you have any other questions."
+        }
+      ],
+      "reply_shown_to_driver": "There are no open slots for unloading tonight. Our support team has been informed and will contact you soon about this delivery. Let me know if you have any other questions.",
+      "slot_buttons": []
+    },
+    {
+      "driver": "Please request any reefer slot tonight, even late.",
+      "events": [
+        {
+          "type": "driver",
+          "text": "Please request any reefer slot tonight, even late."
+        },
+        {
+          "type": "llm_reply",
+          "text": "There are no available slots tonight for your delivery. Our support team has been informed and will contact you soon."
+        }
+      ],
+      "reply_shown_to_driver": "There are no available slots tonight for your delivery. Our support team has been informed and will contact you soon.",
+      "slot_buttons": []
+    }
+  ],
+  "thread_id": "THR005",
+  "eta_updates_created": [
+    {
+      "eta_update_id": "ETA-683467F491",
+      "shipment_id": "SHP1015",
+      "source_type": "DRIVER_DECLARED",
+      "declared_eta_ts": "2026-08-04T18:30:00+05:30",
+      "confidence_code": "HIGH",
+      "note": "Via driver chat. Driver said: \"Evening traffic. ETA 6:30. Can the reefer unload tonight?\"",
+      "created_at": "2026-08-04T16:30:00+05:30"
+    }
+  ],
+  "slot_requests": [],
+  "escalations": [
+    {
+      "escalation_id": 1,
+      "driver_id": "DRV015",
+      "thread_id": "THR005",
+      "shipment_id": "SHP1015",
+      "level": "HANDOFF",
+      "category": "NO_VALID_SLOT",
+      "severity": "HIGH",
+      "summary": "Mohammed Salim (DRV015), shipment SHP1015 (HIGH). No valid dock slot is open for this load (no feasible slot after ETA 18:30). Needs a manual slot.",
+      "dedupe_key": "NO_VALID_SLOT:shipment:SHP1015",
+      "status": "OPEN",
+      "created_at": "2026-11-29T09:42:31.215181+00:00",
+      "resolved_at": null,
+      "resolved_by": null,
+      "resolution_note": null
+    }
+  ],
+  "support_api": {
+    "status_code": 200,
+    "body": {
+      "escalations": [
+        {
+          "id": 1,
+          "driver_id": "DRV015",
+          "thread_id": "THR005",
+          "shipment_id": "SHP1015",
+          "level": "HANDOFF",
+          "category": "NO_VALID_SLOT",
+          "severity": "HIGH",
+          "summary": "Mohammed Salim (DRV015), shipment SHP1015 (HIGH). No valid dock slot is open for this load (no feasible slot after ETA 18:30). Needs a manual slot.",
+          "status": "OPEN",
+          "created_at": "2026-11-29T09:42:31.215181Z",
+          "resolved_at": null,
+          "resolved_by": null,
+          "resolution_note": null
+        }
+      ]
+    }
+  }
+}
