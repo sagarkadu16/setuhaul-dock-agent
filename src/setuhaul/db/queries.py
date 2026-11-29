@@ -9,9 +9,10 @@ Rules for this module:
 import sqlite3
 from datetime import datetime
 
+from setuhaul.db.writes import APP_THREAD_PREFIX
 from setuhaul.models.domain import (
     Appointment, ChatMessage, Driver, EtaEstimate, Notification, RequestStatus, Shipment,
-    SlotRequestRecord, SlotView,
+    SlotRequestRecord, SlotView, ThreadSummary,
 )
 
 # Shipment statuses that can still need a dock.
@@ -165,6 +166,28 @@ def messages_for_thread(
         (thread_id, limit),
     ).fetchall()
     return [ChatMessage.model_validate(dict(r)) for r in rows]
+
+
+def threads_for_driver(
+    conn: sqlite3.Connection, driver_id: str, limit: int = 30
+) -> list[ThreadSummary]:
+    """This driver's app chats that have at least one message, most recently active first.
+
+    Seed chats from the client's dataset are left out: the agent has no memory of them.
+    """
+    rows = conn.execute(
+        "SELECT t.thread_id, t.opened_at, "
+        "  (SELECT f.message_text FROM chat_messages f "
+        "   WHERE f.thread_id = t.thread_id AND f.sender_type = 'DRIVER' "
+        "   ORDER BY f.rowid LIMIT 1) AS first_message "
+        "FROM chat_threads t JOIN chat_messages m ON m.thread_id = t.thread_id "
+        "WHERE t.driver_id = ? AND t.thread_id LIKE ? "
+        "GROUP BY t.thread_id "
+        "ORDER BY MAX(m.rowid) DESC "
+        "LIMIT ?",
+        (driver_id, f"{APP_THREAD_PREFIX}%", limit),
+    ).fetchall()
+    return [ThreadSummary.model_validate(dict(r)) for r in rows]
 
 def latest_request_for_shipment(
     conn: sqlite3.Connection, shipment_id: str

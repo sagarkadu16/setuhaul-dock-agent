@@ -7,7 +7,7 @@ from fastapi import FastAPI, HTTPException, status, Query, Request
 from setuhaul.api.deps import ChatDriverId, Conn, DriverId
 from setuhaul.api.schemas import (
     AuthConfigOut, ChatIn, ChatOut, HistoryOut, LoginIn, LoginOut, MessageOut,
-    NotificationOut, NotificationsOut, SlotChip, ThreadOut,
+    NotificationOut, NotificationsOut, SlotChip, ThreadOut, ThreadSummaryOut, ThreadsOut,
 )
 from setuhaul.models.domain import SlotView
 from setuhaul.clock import SystemClock, get_clock
@@ -135,6 +135,15 @@ def history_route(
             for m in msgs
         ],
     )
+
+
+@app.get("/threads")
+def list_threads_route(driver_id: str = DriverId, conn: sqlite3.Connection = Conn) -> ThreadsOut:
+    """The logged-in driver's chats that have messages, most recently active first."""
+    return ThreadsOut(threads=[
+        ThreadSummaryOut(thread_id=t.thread_id, opened_at=t.opened_at, first_message=t.first_message)
+        for t in chat.list_threads(conn, driver_id)
+    ])
 
 
 @app.post("/threads", status_code=status.HTTP_201_CREATED)

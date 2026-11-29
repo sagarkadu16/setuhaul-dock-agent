@@ -1,13 +1,13 @@
-"""Chat history: one thread per login. Every driver message is cleaned before storage."""
+"""Chat history: a driver has many threads (a new one per login). Every driver message is cleaned before storage."""
 
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
 
 from setuhaul.db.connection import immediate_transaction
-from setuhaul.db.queries import messages_for_thread, thread_owner
+from setuhaul.db.queries import messages_for_thread, thread_owner, threads_for_driver
 from setuhaul.db.writes import insert_chat_message, insert_thread
-from setuhaul.models.domain import ChatMessage
+from setuhaul.models.domain import ChatMessage, ThreadSummary
 from setuhaul.services.sanitize import clean_message, needs_review
 
 
@@ -59,3 +59,8 @@ def history(
 ) -> list[ChatMessage]:
     _require_owner(conn, driver_id, thread_id)
     return messages_for_thread(conn, thread_id, limit)
+
+
+def list_threads(conn: sqlite3.Connection, driver_id: str) -> list[ThreadSummary]:
+    """The logged-in driver's past chats for the sidebar. driver_id comes from the session."""
+    return threads_for_driver(conn, driver_id)

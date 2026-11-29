@@ -4,6 +4,9 @@ import sqlite3
 from datetime import datetime
 import uuid
 
+# Threads this app creates. The client's seed chats (THR001...) don't have the dash.
+APP_THREAD_PREFIX = "THR-"
+
 
 def retire_appointment(
     conn: sqlite3.Connection, appointment_id: str, now: datetime, reason: str
@@ -68,7 +71,7 @@ def decide_request(
 def insert_thread(
     conn: sqlite3.Connection, driver_id: str, shipment_id: str | None, now: datetime
 ) -> str:
-    thread_id = f"THR-{uuid.uuid4().hex[:12]}"
+    thread_id = f"{APP_THREAD_PREFIX}{uuid.uuid4().hex[:12]}"
     conn.execute(
         "INSERT INTO chat_threads (thread_id, driver_id, shipment_id, opened_at, "
         "thread_status, thread_intent) VALUES (?, ?, ?, ?, 'OPEN', 'UNKNOWN')",

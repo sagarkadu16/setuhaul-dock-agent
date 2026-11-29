@@ -22,6 +22,16 @@ class ThreadOut(BaseModel):
     thread_id: str
     driver_name: str
 
+
+class ThreadSummaryOut(BaseModel):
+    thread_id: str
+    opened_at: datetime
+    first_message: str | None    # raw text; the UI shortens it into a title
+
+
+class ThreadsOut(BaseModel):
+    threads: list[ThreadSummaryOut]
+
 class AuthConfigOut(BaseModel):
     """What the UI needs to show the right login. Public values only, never secrets."""
     mode: Literal["local", "cognito"]

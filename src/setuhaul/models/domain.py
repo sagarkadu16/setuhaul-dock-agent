@@ -165,6 +165,13 @@ class ChatMessage(_Row):
     requires_human_review: bool
 
 
+class ThreadSummary(_Row):
+    """One row in the chat list: enough to label it, not the messages themselves."""
+    thread_id: str
+    opened_at: AwareDatetime
+    first_message: str | None   # first DRIVER message; None if only SYSTEM/AGENT so far
+
+
 class NotificationKind(StrEnum):
     SLOT_CONFIRMED = "SLOT_CONFIRMED"
     SLOT_NOT_BOOKED = "SLOT_NOT_BOOKED"
