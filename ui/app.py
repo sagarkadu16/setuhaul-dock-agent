@@ -109,15 +109,76 @@ def notification_poller() -> None:
     st.rerun(scope="app")
 
 
-def chat_view() -> None:
+def load_threads() -> list[dict]:
+    """This driver's past chats, newest activity first. Empty list if the API blips:
+    the sidebar is a convenience and must never break the chat itself."""
+    try:
+        r = authed("GET", "/threads")
+    except httpx.HTTPError:
+        return []
+    return r.json()["threads"] if r.status_code == 200 else []
+
+
+def thread_title(t: dict) -> str:
+    """Sidebar label for one chat."""
+    # TODO(human): turn t["first_message"] (may be None or long/multi-line) into a short label
+    return t["first_message"] or "New chat"
+
+
+def open_thread(thread_id: str) -> None:
+    """Show another chat. Drop everything tied to the one we're leaving."""
+    st.session_state.thread_id = thread_id
+    for key in ("messages", "queued_prompt", "toasts"):
+        st.session_state.pop(key, None)
+    st.rerun()
+
+
+def new_chat() -> None:
+    r = authed("POST", "/threads")
+    if r.status_code != 201:
+        st.sidebar.error("Couldn't start a new chat. Please try again.")
+        return
+    st.session_state.live_thread_id = r.json()["thread_id"]
+    open_thread(st.session_state.live_thread_id)
+
+
+def sidebar() -> None:
     with st.sidebar:
         st.subheader(f"🚚 {st.session_state.driver_name}")
         st.caption("SetuHaul dock assistant")
+        if st.button("New chat", icon="➕", width="stretch"):
+            new_chat()
+
+        st.caption("Your chats")
+        current = st.session_state.thread_id
+        live = st.session_state.live_thread_id
+        threads = load_threads()
+        if live not in {t["thread_id"] for t in threads}:   # brand-new chat: no messages yet
+            threads.insert(0, {"thread_id": live, "first_message": None})
+        for t in threads:
+            label = "Current chat" if t["thread_id"] == live and not t["first_message"] \
+                else thread_title(t)
+            if st.button(label, key=f"thr-{t['thread_id']}", width="stretch",
+                         type="primary" if t["thread_id"] == current else "secondary"):
+                if t["thread_id"] != current:
+                    open_thread(t["thread_id"])
+
+        st.divider()
         if st.button("Log out", width="stretch"):
             logout()
 
+
+def chat_view() -> None:
+    # The chat opened at login (or via "New chat") is the only live one. Past chats are
+    # read-only: notifications are per driver, so polling an old chat would copy them in again.
+    st.session_state.setdefault("live_thread_id", st.session_state.thread_id)
+    is_live = st.session_state.thread_id == st.session_state.live_thread_id
+
+    sidebar()
+
     st.title("Dock assistant")
-    st.caption("Running late or need a new dock slot? Tell me here.")
+    st.caption("Running late or need a new dock slot? Tell me here." if is_live
+               else "A past chat (read-only). Use “New chat” or your current chat to talk to me.")
 
     if "messages" not in st.session_state:
         st.session_state.messages = load_history()
@@ -126,6 +187,9 @@ def chat_view() -> None:
 
     for m in st.session_state.messages:
         render_message(m)
+    if not is_live:
+        return                                  # no slot buttons, poller or input on old chats
+
     last = st.session_state.messages[-1] if st.session_state.messages else None
     if last and last.get("slots"):              # only the latest options are still valid
         slot_buttons(last["slots"])

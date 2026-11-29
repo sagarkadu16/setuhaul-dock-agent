@@ -46,3 +46,7 @@ def test_only_prod_is_protected_from_deletion(env_name, protection, policy):
     t = template(env_name)
     t.has_resource_properties("AWS::Cognito::UserPool", {"DeletionProtection": protection})
     t.has_resource("AWS::Cognito::UserPool", {"DeletionPolicy": policy})
+
+
+def test_support_group_exists_for_escalations():
+    template("dev").has_resource_properties("AWS::Cognito::UserPoolGroup", {"GroupName": "support"})

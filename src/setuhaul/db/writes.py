@@ -4,6 +4,9 @@ import sqlite3
 from datetime import datetime
 import uuid
 
+# Threads this app creates. The client's seed chats (THR001...) don't have the dash.
+APP_THREAD_PREFIX = "THR-"
+
 
 def retire_appointment(
     conn: sqlite3.Connection, appointment_id: str, now: datetime, reason: str
@@ -68,7 +71,7 @@ def decide_request(
 def insert_thread(
     conn: sqlite3.Connection, driver_id: str, shipment_id: str | None, now: datetime
 ) -> str:
-    thread_id = f"THR-{uuid.uuid4().hex[:12]}"
+    thread_id = f"{APP_THREAD_PREFIX}{uuid.uuid4().hex[:12]}"
     conn.execute(
         "INSERT INTO chat_threads (thread_id, driver_id, shipment_id, opened_at, "
         "thread_status, thread_intent) VALUES (?, ?, ?, ?, 'OPEN', 'UNKNOWN')",
@@ -113,3 +116,39 @@ def insert_notification(
         "VALUES (?, ?, ?, ?, ?)",
         (driver_id, request_seq, kind, text, now.isoformat()),
     )
+
+
+def insert_escalation(
+    conn: sqlite3.Connection,
+    *,
+    driver_id: str,
+    thread_id: str | None,
+    shipment_id: str | None,
+    level: str,
+    category: str,
+    severity: str,
+    summary: str,
+    dedupe_key: str,
+    now: datetime,
+) -> int | None:
+    """Return the new escalation id, or None if this issue is already OPEN (dedupe_key)."""
+    cur = conn.execute(
+        "INSERT INTO escalations (driver_id, thread_id, shipment_id, level, category, severity, "
+        "summary, dedupe_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT (dedupe_key) WHERE status = 'OPEN' DO NOTHING",
+        (driver_id, thread_id, shipment_id, level, category, severity, summary, dedupe_key,
+         now.isoformat()),
+    )
+    return cur.lastrowid if cur.rowcount == 1 else None
+
+
+def resolve_escalation(
+    conn: sqlite3.Connection, escalation_id: int, resolved_by: str, note: str, now: datetime
+) -> bool:
+    """Close an OPEN escalation. False if it doesn't exist or was already resolved."""
+    cur = conn.execute(
+        "UPDATE escalations SET status = 'RESOLVED', resolved_at = ?, resolved_by = ?, "
+        "resolution_note = ? WHERE escalation_id = ? AND status = 'OPEN'",
+        (now.isoformat(), resolved_by, note, escalation_id),
+    )
+    return cur.rowcount == 1

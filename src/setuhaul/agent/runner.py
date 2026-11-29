@@ -12,7 +12,7 @@ from setuhaul.agent.prompts import system_prompt
 from setuhaul.clock import Clock
 from setuhaul.db import queries
 from setuhaul.models.domain import SlotView
-from setuhaul.services import chat
+from setuhaul.services import chat, escalation
 from setuhaul.services.guardrails import check_booking_claim
 from setuhaul.tools.context import ToolContext
 
@@ -53,7 +53,7 @@ def run_turn(
                           or "Still working on your last message.")
 
     driver = queries.get_driver(conn, driver_id)
-    ctx = ToolContext(conn, driver_id, business_clock, wall_clock)
+    ctx = ToolContext(conn, driver_id, business_clock, wall_clock, thread_id=thread_id)
     graph = build_graph(ctx, system_prompt(driver.driver_name, business_clock.now()),
                         get_checkpointer())
     try:
@@ -82,4 +82,6 @@ def run_turn(
         reply, slots = FALLBACK_REPLY, []
 
     chat.record_agent_message(conn, thread_id, reply, wall_clock.now())
+    if reply == FALLBACK_REPLY:                 # REVIEW after repeated failures in this chat
+        escalation.agent_failures(conn, driver_id, thread_id, FALLBACK_REPLY, wall_clock.now())
     return TurnResult(reply, slots)

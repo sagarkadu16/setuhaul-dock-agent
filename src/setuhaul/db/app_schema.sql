@@ -53,3 +53,34 @@ CREATE TABLE IF NOT EXISTS notifications (
 -- "New notifications for this driver after id N", which is what the poller asks.
 CREATE INDEX IF NOT EXISTS ix_notifications_driver
     ON notifications(driver_id, notification_id);
+
+-- Issues handed to the support team. Also the support page's inbox.
+-- HANDOFF: a human must act, and slot requests for that shipment are refused until resolved.
+-- REVIEW: a human should look, and the agent carries on as normal.
+-- summary is built by Python from DB facts and the driver's own words, never by the LLM.
+-- Times are SYSTEM time in UTC (real events), not scenario time.
+CREATE TABLE IF NOT EXISTS escalations (
+    escalation_id    INTEGER PRIMARY KEY AUTOINCREMENT,
+    driver_id        TEXT NOT NULL REFERENCES drivers(driver_id),
+    thread_id        TEXT REFERENCES chat_threads(thread_id),
+    shipment_id      TEXT REFERENCES shipments(shipment_id),
+    level            TEXT NOT NULL CHECK (level IN ('HANDOFF', 'REVIEW')),
+    category         TEXT NOT NULL
+                     CHECK (category IN ('EMERGENCY', 'NO_VALID_SLOT', 'PROMPT_INJECTION', 'AGENT_FAILURE')),
+    severity         TEXT NOT NULL CHECK (severity IN ('LOW', 'MEDIUM', 'HIGH', 'CRITICAL')),
+    summary          TEXT NOT NULL,
+    dedupe_key       TEXT NOT NULL,
+    status           TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'RESOLVED')),
+    created_at       TEXT NOT NULL,
+    resolved_at      TEXT,
+    resolved_by      TEXT,
+    resolution_note  TEXT
+);
+
+-- One OPEN escalation per issue: the same trigger firing twice adds no second ticket.
+CREATE UNIQUE INDEX IF NOT EXISTS ux_open_escalation_dedupe
+    ON escalations(dedupe_key) WHERE status = 'OPEN';
+
+-- The booking guard asks "any open hand-off for this driver" on every slot request.
+CREATE INDEX IF NOT EXISTS ix_escalations_driver_open
+    ON escalations(driver_id, status, level);

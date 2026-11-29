@@ -13,6 +13,7 @@ class ToolContext:
     driver_id: str
     business_clock: Clock   # scenario time: slot rules
     wall_clock: Clock       # real UTC: decision window
+    thread_id: str | None = None   # the chat this turn belongs to (escalations quote from it)
     # Slots the UI should offer as buttons after this turn. Tools set it from DB data,
     # so the buttons can never show a slot the LLM invented. Lives for one turn only.
     shown_slots: list[SlotView] = field(default_factory=list)

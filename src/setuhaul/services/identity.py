@@ -14,6 +14,9 @@ from setuhaul.models.domain import Driver
 
 SESSION_MAX_AGE_S = 12 * 60 * 60  # one driving shift
 _SALT = "setuhaul.session.v1"
+# A different salt = a different key: a driver token can never pass as a support token.
+_SUPPORT_SALT = "setuhaul.support.v1"
+SUPPORT_SESSION_MAX_AGE_S = 8 * 60 * 60   # one support shift
 
 
 class LoginFailed(Exception):
@@ -24,9 +27,9 @@ class InvalidSession(Exception):
     pass
 
 
-def _serializer() -> URLSafeTimedSerializer:
+def _serializer(salt: str = _SALT) -> URLSafeTimedSerializer:
     secret = get_settings().session_secret.get_secret_value()
-    return URLSafeTimedSerializer(secret, salt=_SALT)
+    return URLSafeTimedSerializer(secret, salt=salt)
 
 
 def login(conn: sqlite3.Connection, email: str) -> tuple[Driver, str]:
@@ -52,3 +55,29 @@ def driver_for_session(conn: sqlite3.Connection, driver_id: str) -> Driver:
     if driver is None:
         raise InvalidSession("Invalid session")
     return driver
+
+# --- Support team (AUTH_MODE=local) -------------------------------------------------
+
+def support_login(email: str) -> tuple[str, str]:
+    """(email, token) for an allow-listed support email, else LoginFailed."""
+    email = email.strip().lower()
+    if email not in get_settings().support_email_set:
+        raise LoginFailed("Unknown email")
+    return email, _serializer(_SUPPORT_SALT).dumps({"support": email})
+
+
+def read_support_token(token: str) -> str:
+    """The support email inside a valid support token, or raise InvalidSession.
+
+    Re-checks the allow-list, so removing an email from SUPPORT_EMAILS revokes access.
+    """
+    try:
+        data = _serializer(_SUPPORT_SALT).loads(token, max_age=SUPPORT_SESSION_MAX_AGE_S)
+    except SignatureExpired as exc:
+        raise InvalidSession("Session expired, please log in again") from exc
+    except BadSignature as exc:
+        raise InvalidSession("Invalid session") from exc
+    email = data.get("support", "")
+    if email not in get_settings().support_email_set:
+        raise InvalidSession("Invalid session")
+    return email

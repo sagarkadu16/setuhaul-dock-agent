@@ -1,0 +1,7 @@
+# Local dev. Pinning the port makes Streamlit FAIL if it's taken, instead of silently
+# moving to the next free one (which once hid an old Docker build behind :8501).
+# The driver chat uses this port. The support page overrides it on the command line:
+#   uv run streamlit run ui/support.py --server.port 8502
+# Docker/compose pass --server.port themselves, so this file doesn't affect them.
+[server]
+port = 8501

@@ -165,6 +165,58 @@ class ChatMessage(_Row):
     requires_human_review: bool
 
 
+class ThreadSummary(_Row):
+    """One row in the chat list: enough to label it, not the messages themselves."""
+    thread_id: str
+    opened_at: AwareDatetime
+    first_message: str | None   # first DRIVER message; None if only SYSTEM/AGENT so far
+
+
+class EscalationLevel(StrEnum):
+    HANDOFF = "HANDOFF"   # a human must act: slot requests for the shipment stop
+    REVIEW = "REVIEW"     # a human should look: the agent carries on
+
+
+class EscalationCategory(StrEnum):
+    EMERGENCY = "EMERGENCY"
+    NO_VALID_SLOT = "NO_VALID_SLOT"
+    PROMPT_INJECTION = "PROMPT_INJECTION"
+    AGENT_FAILURE = "AGENT_FAILURE"
+
+
+class Severity(StrEnum):
+    """Seed's severity_code scale. Not Priority: that one says NORMAL, this says MEDIUM."""
+    LOW = "LOW"
+    MEDIUM = "MEDIUM"
+    HIGH = "HIGH"
+    CRITICAL = "CRITICAL"
+
+    @property
+    def rank(self) -> int:
+        return list(Severity).index(self)
+
+
+class EscalationStatus(StrEnum):
+    OPEN = "OPEN"
+    RESOLVED = "RESOLVED"
+
+
+class Escalation(_Row):
+    escalation_id: int
+    driver_id: str
+    thread_id: str | None
+    shipment_id: str | None
+    level: EscalationLevel
+    category: EscalationCategory
+    severity: Severity
+    summary: str
+    status: EscalationStatus
+    created_at: AwareDatetime
+    resolved_at: AwareDatetime | None = None
+    resolved_by: str | None = None
+    resolution_note: str | None = None
+
+
 class NotificationKind(StrEnum):
     SLOT_CONFIRMED = "SLOT_CONFIRMED"
     SLOT_NOT_BOOKED = "SLOT_NOT_BOOKED"
