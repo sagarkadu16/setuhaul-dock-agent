@@ -11,8 +11,8 @@ from datetime import datetime
 
 from setuhaul.db.writes import APP_THREAD_PREFIX
 from setuhaul.models.domain import (
-    Appointment, ChatMessage, Driver, EtaEstimate, Notification, RequestStatus, Shipment,
-    SlotRequestRecord, SlotView, ThreadSummary,
+    Appointment, ChatMessage, Driver, Escalation, EtaEstimate, Notification, RequestStatus,
+    Shipment, SlotRequestRecord, SlotView, ThreadSummary,
 )
 
 # Shipment statuses that can still need a dock.
@@ -254,3 +254,55 @@ def system_notices_since_last_agent_reply(conn: sqlite3.Connection, thread_id: s
         (thread_id, thread_id),
     ).fetchall()
     return [r["message_text"] for r in rows]
+
+
+def last_driver_message(conn: sqlite3.Connection, thread_id: str) -> str | None:
+    """The driver's own latest words (cleaned on the way in). Quoted to support, never rewritten."""
+    row = conn.execute(
+        "SELECT message_text FROM chat_messages WHERE thread_id = ? AND sender_type = 'DRIVER' "
+        "ORDER BY rowid DESC LIMIT 1",
+        (thread_id,),
+    ).fetchone()
+    return row["message_text"] if row else None
+
+
+def recent_agent_replies(conn: sqlite3.Connection, thread_id: str, n: int) -> list[str]:
+    """The last n AGENT replies in this thread, newest first."""
+    rows = conn.execute(
+        "SELECT message_text FROM chat_messages WHERE thread_id = ? AND sender_type = 'AGENT' "
+        "ORDER BY rowid DESC LIMIT ?",
+        (thread_id, n),
+    ).fetchall()
+    return [r["message_text"] for r in rows]
+
+
+def open_handoff_for(
+    conn: sqlite3.Connection, driver_id: str, shipment_id: str
+) -> Escalation | None:
+    """An OPEN hand-off covering this shipment: one for it, or one for the driver with no
+    shipment known (e.g. an emergency before we knew which delivery)."""
+    row = conn.execute(
+        "SELECT * FROM escalations WHERE driver_id = ? AND status = 'OPEN' AND level = 'HANDOFF' "
+        "AND (shipment_id = ? OR shipment_id IS NULL) ORDER BY escalation_id LIMIT 1",
+        (driver_id, shipment_id),
+    ).fetchone()
+    return Escalation.model_validate(dict(row)) if row else None
+
+
+def get_escalation(conn: sqlite3.Connection, escalation_id: int) -> Escalation | None:
+    row = conn.execute(
+        "SELECT * FROM escalations WHERE escalation_id = ?", (escalation_id,)
+    ).fetchone()
+    return Escalation.model_validate(dict(row)) if row else None
+
+
+def list_escalations(
+    conn: sqlite3.Connection, status: str | None, limit: int = 100
+) -> list[Escalation]:
+    """Newest first. status=None means all."""
+    rows = conn.execute(
+        "SELECT * FROM escalations WHERE (? IS NULL OR status = ?) "
+        "ORDER BY escalation_id DESC LIMIT ?",
+        (status, status, limit),
+    ).fetchall()
+    return [Escalation.model_validate(dict(r)) for r in rows]

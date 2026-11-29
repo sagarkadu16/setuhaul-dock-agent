@@ -15,6 +15,7 @@ from setuhaul.models.domain import NotificationKind, RequestStatus, SlotRequestR
 from setuhaul.services.booking import (
     BookingError, owned_shipment, require_feasible, book_slot_in_tx
 )
+from setuhaul.services import escalation
 from setuhaul.services.slots import feasible_slots
 from setuhaul.services.priority import SlotRequest, deciding_criterion, rank_requests
 
@@ -40,6 +41,7 @@ def submit_request(
 
     with immediate_transaction(conn):
         shipment = owned_shipment(conn, driver_id, shipment_id)
+        escalation.require_no_handoff(conn, driver_id, shipment_id)
 
         pending = queries.pending_request_for_shipment(conn, shipment_id)
         if pending is not None:
@@ -125,6 +127,11 @@ def _lose(
         conn, shipment, eta.effective_eta_ts if eta else shipment.original_eta_ts, business_now
     )
     offered = options[0] if options else None
+    if offered is None:     # nothing left to offer: a human has to find this truck a dock
+        escalation.no_valid_slot_in_tx(
+            conn, rec.driver_id, rec.shipment_id, wall_now,
+            context=f"lost {rec.slot_id}: {note}",
+        )
     writes.decide_request(
         conn, rec.request_seq, status, wall_now, note,
         offered_slot_id=offered.slot_id if offered else None,
@@ -156,7 +163,8 @@ def _notify(
         text = f"❌ Not booked: {_slot_text(slot)}. Reason: {reason}."
         text += (
             f" Next valid slot: {_slot_text(offered)}. Tap it below or reply 'yes' to request it."
-            if offered else " No other slot is open right now. Reply here and I'll help."
+            if offered
+            else " No other slot is open right now. Our support team has been told and will contact you."
         )
     writes.insert_notification(conn, rec.driver_id, rec.request_seq, kind, text, wall_now)
 

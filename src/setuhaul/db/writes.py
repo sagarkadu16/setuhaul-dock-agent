@@ -116,3 +116,39 @@ def insert_notification(
         "VALUES (?, ?, ?, ?, ?)",
         (driver_id, request_seq, kind, text, now.isoformat()),
     )
+
+
+def insert_escalation(
+    conn: sqlite3.Connection,
+    *,
+    driver_id: str,
+    thread_id: str | None,
+    shipment_id: str | None,
+    level: str,
+    category: str,
+    severity: str,
+    summary: str,
+    dedupe_key: str,
+    now: datetime,
+) -> int | None:
+    """Return the new escalation id, or None if this issue is already OPEN (dedupe_key)."""
+    cur = conn.execute(
+        "INSERT INTO escalations (driver_id, thread_id, shipment_id, level, category, severity, "
+        "summary, dedupe_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT (dedupe_key) WHERE status = 'OPEN' DO NOTHING",
+        (driver_id, thread_id, shipment_id, level, category, severity, summary, dedupe_key,
+         now.isoformat()),
+    )
+    return cur.lastrowid if cur.rowcount == 1 else None
+
+
+def resolve_escalation(
+    conn: sqlite3.Connection, escalation_id: int, resolved_by: str, note: str, now: datetime
+) -> bool:
+    """Close an OPEN escalation. False if it doesn't exist or was already resolved."""
+    cur = conn.execute(
+        "UPDATE escalations SET status = 'RESOLVED', resolved_at = ?, resolved_by = ?, "
+        "resolution_note = ? WHERE escalation_id = ? AND status = 'OPEN'",
+        (now.isoformat(), resolved_by, note, escalation_id),
+    )
+    return cur.rowcount == 1

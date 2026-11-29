@@ -43,3 +43,4 @@ production-grade backends. I type or paste every line myself.
 ## Commands
 uv sync · uv run pytest -q · uv run python scripts/load_scenario.py two_drivers_one_slot
 uv run uvicorn setuhaul.api.main:app --reload · uv run streamlit run ui/app.py
+uv run streamlit run ui/support.py --server.port 8502   (support team page)

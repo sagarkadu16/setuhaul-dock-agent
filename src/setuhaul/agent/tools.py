@@ -31,4 +31,11 @@ def build_tools(ctx: ToolContext) -> list[BaseTool]:
         with a reason and an offered_slot."""
         return dt.check_my_request(ctx, shipment_id)
 
-    return [my_shipment_status, slot_options, request_slot, check_my_request]
+    @tool
+    def report_emergency(shipment_id: str | None = None) -> dict:
+        """Alert the human support team about an emergency: accident, injury, fire, breakdown,
+        cargo damage, theft, or anything unsafe. Call it at once, even if you don't know which
+        shipment. NOT for a driver who only wants to talk to a person."""
+        return dt.report_emergency(ctx, shipment_id)
+
+    return [my_shipment_status, slot_options, request_slot, check_my_request, report_emergency]

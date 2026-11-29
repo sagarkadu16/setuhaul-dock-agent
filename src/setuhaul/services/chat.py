@@ -8,6 +8,7 @@ from setuhaul.db.connection import immediate_transaction
 from setuhaul.db.queries import messages_for_thread, thread_owner, threads_for_driver
 from setuhaul.db.writes import insert_chat_message, insert_thread
 from setuhaul.models.domain import ChatMessage, ThreadSummary
+from setuhaul.services import escalation
 from setuhaul.services.sanitize import clean_message, needs_review
 
 
@@ -44,6 +45,8 @@ def record_driver_message(
             conn, thread_id, "DRIVER", text, now,
             external_id=external_id, requires_review=flagged,
         )
+        if flagged and new_id is not None:      # REVIEW only: the agent still answers
+            escalation.flagged_message_in_tx(conn, driver_id, thread_id, text, now)
     return StoredMessage(text=text, flagged=flagged, is_retry=new_id is None)
 
 

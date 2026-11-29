@@ -1,18 +1,22 @@
 import sqlite3
 import logging
 import time
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, status, Query, Request
 
-from setuhaul.api.deps import ChatDriverId, Conn, DriverId
+from setuhaul.api.deps import ChatDriverId, Conn, DriverId, SupportUser
 from setuhaul.api.schemas import (
-    AuthConfigOut, ChatIn, ChatOut, HistoryOut, LoginIn, LoginOut, MessageOut,
-    NotificationOut, NotificationsOut, SlotChip, ThreadOut, ThreadSummaryOut, ThreadsOut,
+    AuthConfigOut, ChatIn, ChatOut, EscalationOut, EscalationsOut, HistoryOut, LoginIn,
+    LoginOut, MessageOut, NotificationOut, NotificationsOut, ResolveIn, SlotChip,
+    SupportLoginOut, SupportMeOut, ThreadOut, ThreadSummaryOut, ThreadsOut,
 )
-from setuhaul.models.domain import SlotView
+from setuhaul.models.domain import Escalation, EscalationStatus, SlotView
 from setuhaul.clock import SystemClock, get_clock
-from setuhaul.services import chat, notifications
-from setuhaul.services.identity import LoginFailed, login, InvalidSession, driver_for_session
+from setuhaul.services import chat, escalation, notifications
+from setuhaul.services.identity import (
+    LoginFailed, login, InvalidSession, driver_for_session, support_login,
+)
 from setuhaul.services.sanitize import InvalidMessage
 from setuhaul.agent.runner import run_turn
 from setuhaul.config import get_settings
@@ -163,3 +167,60 @@ def auth_config() -> AuthConfigOut:
     if s.auth_mode == "cognito":
         return AuthConfigOut(mode="cognito", region=s.cognito_region, client_id=s.cognito_client_id)
     return AuthConfigOut(mode="local")
+
+
+# --- Support team ----------------------------------------------------------------
+
+def _escalation_out(e: Escalation) -> EscalationOut:
+    return EscalationOut(
+        id=e.escalation_id, driver_id=e.driver_id, thread_id=e.thread_id,
+        shipment_id=e.shipment_id, level=e.level, category=e.category, severity=e.severity,
+        summary=e.summary, status=e.status, created_at=e.created_at,
+        resolved_at=e.resolved_at, resolved_by=e.resolved_by, resolution_note=e.resolution_note,
+    )
+
+
+@app.post("/support/login")
+def support_login_route(body: LoginIn) -> SupportLoginOut:
+    """AUTH_MODE=local only: allow-listed emails (SUPPORT_EMAILS). Cognito mode uses OTP."""
+    if get_settings().auth_mode != "local":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not Found")
+    try:
+        email, token = support_login(body.email)
+    except LoginFailed as e:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(e)) from e
+    return SupportLoginOut(token=token, email=email)
+
+
+@app.get("/support/me")
+def support_me_route(user: str = SupportUser) -> SupportMeOut:
+    """Lets the support UI check a fresh Cognito login really is a support account."""
+    return SupportMeOut(user=user)
+
+
+@app.get("/support/escalations")
+def list_escalations_route(
+    status_: Literal["OPEN", "RESOLVED", "ALL"] = Query(default="OPEN", alias="status"),
+    user: str = SupportUser,
+    conn: sqlite3.Connection = Conn,
+) -> EscalationsOut:
+    """Open hand-offs first, then by severity, then newest."""
+    wanted = None if status_ == "ALL" else EscalationStatus(status_)
+    return EscalationsOut(escalations=[
+        _escalation_out(e) for e in escalation.list_for_support(conn, wanted)
+    ])
+
+
+@app.post("/support/escalations/{escalation_id}/resolve")
+def resolve_escalation_route(
+    escalation_id: int, body: ResolveIn, user: str = SupportUser,
+    conn: sqlite3.Connection = Conn,
+) -> EscalationOut:
+    """Close it. For a HANDOFF this lets the agent book slots for that shipment again."""
+    try:
+        resolved = escalation.resolve(conn, escalation_id, user, body.note, wall_clock.now())
+    except escalation.EscalationNotFound as e:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(e)) from e
+    except escalation.AlreadyResolved as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(e)) from e
+    return _escalation_out(resolved)

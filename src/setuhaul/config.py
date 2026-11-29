@@ -52,6 +52,15 @@ class Settings(BaseSettings):
     cognito_user_pool_id: str = ""
     cognito_client_id: str = ""
 
+    # Support team. local: these emails may log in to the support page (comma-separated).
+    # cognito: membership of the Cognito group SUPPORT_GROUP decides instead.
+    support_emails: str = ""
+    support_group: str = "support"
+
+    @property
+    def support_email_set(self) -> frozenset[str]:
+        return frozenset(e.strip().lower() for e in self.support_emails.split(",") if e.strip())
+
     @property
     def cognito_issuer(self) -> str:
         return f"https://cognito-idp.{self.cognito_region}.amazonaws.com/{self.cognito_user_pool_id}"

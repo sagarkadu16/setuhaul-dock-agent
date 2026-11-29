@@ -25,6 +25,9 @@ class AuthUnavailable(Exception):
 class NotADriver(Exception):
     """Valid Cognito user, but not linked to an ACTIVE driver -> 403."""
 
+class NotSupport(Exception):
+    """Valid Cognito user, but not in the support group -> 403."""
+
 
 @lru_cache
 def _jwks_client() -> PyJWKClient:
@@ -46,6 +49,11 @@ def _reject(reason: str) -> InvalidSession:
 
 def verify_access_token(token: str) -> str:
     """Return the Cognito `sub` of a valid access token, or raise InvalidSession."""
+    return verified_claims(token)["sub"]
+
+
+def verified_claims(token: str) -> dict:
+    """All claims of a valid access token, or raise InvalidSession / AuthUnavailable."""
     settings = get_settings()
     try:
         signing_key = _jwks_client().get_signing_key_from_jwt(token)
@@ -71,7 +79,7 @@ def verify_access_token(token: str) -> str:
     if claims["client_id"] != settings.cognito_client_id:
         raise _reject("wrong client_id")
 
-    return claims["sub"]
+    return claims
 
 
 def driver_id_for_access_token(conn: sqlite3.Connection, token: str) -> str:
@@ -82,3 +90,12 @@ def driver_id_for_access_token(conn: sqlite3.Connection, token: str) -> str:
         log.warning("Cognito user %s is not linked to an ACTIVE driver", sub)
         raise NotADriver("This account is not linked to an active driver")
     return driver.driver_id
+
+
+def support_user_for_access_token(token: str) -> str:
+    """Verified access token of a support-group member -> their Cognito username."""
+    claims = verified_claims(token)               # raises InvalidSession / AuthUnavailable
+    if get_settings().support_group not in claims.get("cognito:groups", []):
+        log.warning("Cognito user %s is not in the support group", claims["sub"])
+        raise NotSupport("This account is not a support account")
+    return claims.get("username", claims["sub"])

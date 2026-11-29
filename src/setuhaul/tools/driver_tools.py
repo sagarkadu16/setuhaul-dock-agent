@@ -9,6 +9,11 @@ from setuhaul.services.slots import feasible_slots
 from setuhaul.tools.context import ToolContext
 from setuhaul.models.domain import RequestStatus
 from setuhaul.services.contention import check_request, submit_request
+from setuhaul.services import escalation
+
+HANDOFF_MESSAGE = ("Support has this delivery. Do not offer or request slots for it. Tell the "
+                   "driver our support team has been told and will contact them. You can still "
+                   "answer questions about the shipment.")
 
 
 MAX_OPTIONS = 3
@@ -57,9 +62,21 @@ def slot_options(ctx: ToolContext, shipment_id: str | None = None) -> dict[str, 
         return _ask_which(choice)
 
     s = choice.shipment
+    if queries.open_handoff_for(ctx.conn, ctx.driver_id, s.shipment_id):
+        return {"shipment_id": s.shipment_id, "escalated": True, "message": HANDOFF_MESSAGE}
+
     eta = queries.latest_eta(ctx.conn, s.shipment_id)
     eta_ts = eta.effective_eta_ts if eta else s.original_eta_ts
     slots = feasible_slots(ctx.conn, s, eta_ts, ctx.business_clock.now())[:MAX_OPTIONS]
+    if not slots:       # Python decides: no slot left means a human has to find one
+        escalation.no_valid_slot(
+            ctx.conn, ctx.driver_id, s.shipment_id, ctx.wall_clock.now(),
+            thread_id=ctx.thread_id, context=f"no feasible slot after ETA {eta_ts:%H:%M}",
+        )
+        ctx.shown_slots.clear()
+        return {"shipment_id": s.shipment_id, "options": [], "escalated": True,
+                "message": "No valid slot is open. " + HANDOFF_MESSAGE}
+
     ctx.shown_slots[:] = slots
     return {
         "shipment_id": s.shipment_id,
@@ -130,3 +147,21 @@ def check_my_request(ctx: ToolContext, shipment_id: str | None = None) -> dict[s
         result["offered_slot"] = _slot_brief(ctx, rec.offered_slot_id)
         result["message"] = "Not booked. Explain the reason and offer the offered_slot."
     return result
+
+
+def report_emergency(ctx: ToolContext, shipment_id: str | None = None) -> dict[str, Any]:
+    """Hand an emergency to support. No free text from the LLM: support reads the driver's
+    own words, quoted from the stored chat."""
+    try:
+        choice = choose_shipment(ctx.conn, ctx.driver_id, shipment_id)
+    except BookingError as e:
+        return {"error": str(e)}
+    # Unknown which delivery? Escalate anyway: an emergency must not wait for a menu.
+    shipment = choice.shipment.shipment_id if choice.shipment else None
+    escalation.report_emergency(ctx.conn, ctx.driver_id, ctx.thread_id, shipment, ctx.wall_clock.now())
+    ctx.shown_slots.clear()
+    return {
+        "escalated": True,
+        "message": "Support has been alerted. Tell the driver: our support team will contact "
+                   "them shortly. If anyone is hurt or in danger, call 112 now. Do not offer slots.",
+    }

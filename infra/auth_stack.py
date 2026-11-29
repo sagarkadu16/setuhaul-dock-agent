@@ -46,6 +46,15 @@ class AuthStack(Stack):
             refresh_token_validity=Duration.days(5),
         )
 
+        # Support team: members get `cognito:groups: ["support"]` in their access token, which
+        # is what the API checks (SUPPORT_GROUP). Add users with admin-add-user-to-group.
+        cognito.CfnUserPoolGroup(
+            self, "SupportGroup",
+            user_pool_id=pool.user_pool_id,
+            group_name="support",
+            description="SetuHaul support team: can read and resolve driver escalations",
+        )
+
         # The three values the API needs in its environment (COGNITO_*).
         CfnOutput(self, "CognitoRegion", value=self.region)
         CfnOutput(self, "CognitoUserPoolId", value=pool.user_pool_id)
