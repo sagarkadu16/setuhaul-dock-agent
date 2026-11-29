@@ -7,9 +7,10 @@ from setuhaul.services.booking import BookingError
 from setuhaul.services.shipments import ShipmentChoice, choose_shipment
 from setuhaul.services.slots import feasible_slots
 from setuhaul.tools.context import ToolContext
-from setuhaul.models.domain import RequestStatus
+from setuhaul.models.domain import EtaConfidence, RequestStatus
 from setuhaul.services.contention import check_request, submit_request
 from setuhaul.services import escalation
+from setuhaul.services import eta as eta_service
 
 HANDOFF_MESSAGE = ("Support has this delivery. Do not offer or request slots for it. Tell the "
                    "driver our support team has been told and will contact them. You can still "
@@ -38,7 +39,7 @@ def my_shipment_status(ctx: ToolContext, shipment_id: str | None = None) -> dict
         return _ask_which(choice)
 
     s = choice.shipment
-    eta = queries.latest_eta(ctx.conn, s.shipment_id)
+    eta = queries.latest_eta(ctx.conn, s.shipment_id, ctx.business_clock.now())
     appt = queries.current_appointment(ctx.conn, s.shipment_id)
     slot = queries.get_slot(ctx.conn, appt.slot_id) if appt else None
     return {
@@ -50,6 +51,38 @@ def my_shipment_status(ctx: ToolContext, shipment_id: str | None = None) -> dict
             "slot_id": slot.slot_id, "dock": slot.dock_code,
             "start": slot.slot_start_ts.isoformat(), "end": slot.slot_end_ts.isoformat(),
         },
+    }
+
+
+def record_eta(
+    ctx: ToolContext,
+    arrival_time: str | None = None,
+    delay_minutes: int | None = None,
+    approximate: bool = False,
+    shipment_id: str | None = None,
+) -> dict[str, Any]:
+    try:
+        choice = choose_shipment(ctx.conn, ctx.driver_id, shipment_id)
+        if choice.shipment is None:
+            return _ask_which(choice)
+        said = queries.last_driver_message(ctx.conn, ctx.thread_id) if ctx.thread_id else None
+        eta = eta_service.record_driver_eta(
+            ctx.conn, ctx.driver_id, choice.shipment.shipment_id,
+            now=ctx.business_clock.now(), clock_time=arrival_time,
+            delay_minutes=delay_minutes, approximate=approximate, driver_text=said,
+        )
+    except (BookingError, eta_service.InvalidEta) as e:
+        return {"error": str(e)}
+    low = eta.eta_confidence == EtaConfidence.LOW
+    return {
+        "shipment_id": eta.shipment_id,
+        "eta": eta.effective_eta_ts.isoformat(),
+        "confidence": eta.eta_confidence.value,
+        "needs_confirmation": low,
+        "message": ("Recorded as an estimate. Ask the driver to confirm the exact arrival time "
+                    f"(e.g. 'Is that {eta.effective_eta_ts:%H:%M}?') before requesting a slot. "
+                    "If they confirm, call record_eta again with that exact time." if low else
+                    "Recorded. If the driver wants a new slot, call slot_options."),
     }
 
 
@@ -65,7 +98,7 @@ def slot_options(ctx: ToolContext, shipment_id: str | None = None) -> dict[str, 
     if queries.open_handoff_for(ctx.conn, ctx.driver_id, s.shipment_id):
         return {"shipment_id": s.shipment_id, "escalated": True, "message": HANDOFF_MESSAGE}
 
-    eta = queries.latest_eta(ctx.conn, s.shipment_id)
+    eta = queries.latest_eta(ctx.conn, s.shipment_id, ctx.business_clock.now())
     eta_ts = eta.effective_eta_ts if eta else s.original_eta_ts
     slots = feasible_slots(ctx.conn, s, eta_ts, ctx.business_clock.now())[:MAX_OPTIONS]
     if not slots:       # Python decides: no slot left means a human has to find one

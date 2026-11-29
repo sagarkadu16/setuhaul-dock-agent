@@ -40,9 +40,32 @@ def open_shipments_for_driver(conn: sqlite3.Connection, driver_id: str) -> list[
     return [Shipment.model_validate(dict(r)) for r in rows]
 
 
-def latest_eta(conn: sqlite3.Connection, shipment_id: str) -> EtaEstimate | None:
+# Like the seed's v_latest_eta, but only updates already recorded at `as_of` count.
+# Fallback when none is visible: shipments.latest_eta_ts only if the shipment has NO
+# timestamped updates at all (that column copies the newest update, so it would leak a
+# future one); otherwise the original plan. rowid breaks ties: with a fixed business clock
+# two driver updates share created_at, and the later insert must win.
+_LATEST_ETA_AS_OF = """
+SELECT s.shipment_id,
+       COALESCE(u.declared_eta_ts,
+                CASE WHEN EXISTS (SELECT 1 FROM eta_updates x WHERE x.shipment_id = s.shipment_id)
+                     THEN s.original_eta_ts
+                     ELSE COALESCE(s.latest_eta_ts, s.original_eta_ts) END) AS effective_eta_ts,
+       COALESCE(u.source_type, 'ORIGINAL_PLAN') AS eta_source,
+       COALESCE(u.confidence_code, 'HIGH') AS eta_confidence
+FROM shipments s
+LEFT JOIN eta_updates u ON u.rowid = (
+    SELECT e.rowid FROM eta_updates e
+    WHERE e.shipment_id = s.shipment_id AND julianday(e.created_at) <= julianday(:as_of)
+    ORDER BY julianday(e.created_at) DESC, e.rowid DESC LIMIT 1)
+WHERE s.shipment_id = :shipment_id
+"""
+
+
+def latest_eta(conn: sqlite3.Connection, shipment_id: str, as_of: datetime) -> EtaEstimate | None:
+    """The ETA we believed at `as_of` (business time). Updates recorded later are ignored."""
     row = conn.execute(
-        "SELECT * FROM v_latest_eta WHERE shipment_id = ?", (shipment_id,)
+        _LATEST_ETA_AS_OF, {"shipment_id": shipment_id, "as_of": as_of.isoformat()}
     ).fetchone()
     return EtaEstimate.model_validate(dict(row)) if row else None
 

@@ -1,0 +1,24 @@
+# Scenario: a late reefer truck with no valid dock left (seed case SHP1015 / THR005).
+#
+# Clock 16:30 so the replay is time-consistent: the driver's seed message is at 16:24,
+# ETA010 is recorded at 16:25, and every appointment change in the seed (latest: APT1015A
+# at 16:30) has already happened. No setup changes: the seed itself has no valid slot.
+#
+# Load with APP_CLOCK=2026-08-04T16:30:00+05:30 (the loader checks the two match).
+
+name: reefer_no_slot
+description: >
+  Jaipur DC at 16:30. SHP1015 (HIGH, temperature-controlled) now expects to arrive at 18:30.
+  Its booked D5 17:00 slot can't be reached, and D5 (the only reefer dock) is under planned
+  maintenance 18:00-22:00. No feasible slot exists, so the case must go to support.
+
+clock: "2026-08-04T16:30:00+05:30"
+facility_id: FAC-JAI-01
+
+users:
+  - email: salim@setuhaul.test
+    driver_phone: "+91-9000010015"   # DRV015 Mohammed Salim, SHP1015
+
+expect:
+  shipment: SHP1015
+  outcome: NO_VALID_SLOT hand-off to support

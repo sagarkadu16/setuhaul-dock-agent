@@ -106,7 +106,7 @@ def _decide(
     only used for tracing (who won, who lost, and on which criterion).
     """
     records = {r.request_seq: r for r in due}
-    ranked = rank_requests([_ranking_input(conn, r) for r in due])
+    ranked = rank_requests([_ranking_input(conn, r, business_now) for r in due])
     outcomes: list[dict[str, Any]] = []
 
     winner: SlotRequest | None = None
@@ -141,10 +141,12 @@ def _decide(
             "outcomes": outcomes}
 
 
-def _ranking_input(conn: sqlite3.Connection, rec: SlotRequestRecord) -> SlotRequest:
+def _ranking_input(
+    conn: sqlite3.Connection, rec: SlotRequestRecord, business_now: datetime
+) -> SlotRequest:
     """Turn a stored request into the facts POLICY ranks on, read fresh at decision time."""
     shipment = queries.get_shipment(conn, rec.shipment_id)
-    eta = queries.latest_eta(conn, rec.shipment_id)
+    eta = queries.latest_eta(conn, rec.shipment_id, business_now)
     current = queries.current_appointment(conn, rec.shipment_id)
     current_slot = queries.get_slot(conn, current.slot_id) if current else None
     return SlotRequest(
@@ -167,7 +169,7 @@ def _lose(
 ) -> None:
     """Mark a request as not winning, with the next valid slot to offer (if any)."""
     shipment = queries.get_shipment(conn, rec.shipment_id)
-    eta = queries.latest_eta(conn, rec.shipment_id)
+    eta = queries.latest_eta(conn, rec.shipment_id, business_now)
     options = feasible_slots(
         conn, shipment, eta.effective_eta_ts if eta else shipment.original_eta_ts, business_now
     )

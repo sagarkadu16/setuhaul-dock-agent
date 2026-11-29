@@ -11,6 +11,58 @@ plain deterministic code for every scheduling decision.
 > **This version shows slots; it does not book them.** The app never changes shipments,
 > appointments or slots. Booking from the chat is planned in [`specs/002-booking`](specs/002-booking/spec.md).
 
+## Submission build (`src/setuhaul`): run, test, verify
+
+The FDE submission is the app in `src/setuhaul/`. It books slots through a priority contest
+window, escalates to a support team, and supports Cognito login. Submission documents:
+[01 problem & data audit](docs/01_problem_definition_and_data_audit.md) ·
+[02 decision register](docs/02_decision_register.md) ·
+[04 escalation scenario](docs/04_scenario_escalation.md) ·
+[05 integrity proof](docs/05_integrity_proof.md) ·
+[06 client readout](docs/06_client_readout.md) · [gaps](docs/gaps.md).
+
+Setup: `uv sync`, then copy `.env.example` to `.env` and set `LLM_API_KEY` (OpenRouter).
+`APP_CLOCK` in `.env` must match the scenario you load.
+
+| What | Command |
+|---|---|
+| Load the demo scenario (09:40, two drivers, one slot) | `uv run python scripts/load_scenario.py two_drivers_one_slot` |
+| Load the escalation scenario (16:30, set `APP_CLOCK=2026-08-04T16:30:00+05:30` first) | `uv run python scripts/load_scenario.py reefer_no_slot` |
+| API | `uv run uvicorn setuhaul.api.main:app --reload` |
+| Driver chat UI | `uv run streamlit run ui/app.py` |
+| Support team UI | `uv run streamlit run ui/support.py --server.port 8502` |
+| Tests (no network, no API key) | `uv run pytest -q` |
+| Data audit of the seed DB (21 checks, read-only) | `uv run python -m setuhaul.audit` (or `... audit A04 A21`) |
+| Double-booking race, 50 rounds × 3 modes | `uv run python scripts/race_repeat.py 50` |
+| Decision-register traces (tools/services, no LLM) | `uv run python scripts/trace_cases.py` |
+| Evals on the real model, printed locally | `uv run --env-file .env python scripts/run_evals.py --local` |
+| Evals as a LangSmith experiment | `uv run --env-file .env python scripts/run_evals.py` |
+| Live chat transcripts (real model) → `docs/evidence/chats/` | `uv run --env-file .env python scripts/live_chats.py` |
+
+Library versions used for the submission evidence (from `uv pip freeze`, recorded in
+[docs/evidence/versions.md](docs/evidence/versions.md)):
+
+| Component | Version |
+|---|---|
+| Python | 3.13.18 |
+| SQLite (library linked by `sqlite3`) | 3.53.1 |
+| langgraph | 1.2.24 |
+| langgraph-checkpoint-sqlite | 3.1.3 |
+| langchain-core | 1.8.4 |
+| langchain-openai | 1.8.5 |
+| langsmith | 0.16.2 |
+| openai | 3.58.0 |
+| fastapi | 0.165.0 |
+| uvicorn | 0.54.0 |
+| pydantic | 2.14.4 |
+| pydantic-settings | 2.16.3 |
+| streamlit | 1.67.0 |
+| pytest | 9.2.0 |
+| boto3 | 1.44.13 |
+
+> The sections below describe the earlier driver-chat MVP in `app/` (`make setup` / `make run`).
+> It is kept so its tests still run, and it only shows slots.
+
 ## Quick start
 
 You need Python 3.12+ and an [OpenRouter](https://openrouter.ai/keys) API key.

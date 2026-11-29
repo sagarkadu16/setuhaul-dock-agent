@@ -1,0 +1,152 @@
+{
+  "id": "03_vague_late_by",
+  "scenario": "two_drivers_one_slot",
+  "driver_id": "DRV013",
+  "business_clock": "2026-08-04 09:40:00+05:30",
+  "model": "openai/gpt-4.1-mini",
+  "turns": [
+    {
+      "driver": "I am late by one hour.",
+      "events": [
+        {
+          "type": "driver",
+          "text": "I am late by one hour."
+        },
+        {
+          "type": "tool_calls",
+          "calls": [
+            {
+              "name": "record_eta",
+              "args": {
+                "delay_minutes": 60
+              }
+            }
+          ],
+          "text": ""
+        },
+        {
+          "type": "tool_result",
+          "tool": "record_eta",
+          "content": {
+            "shipment_id": "SHP1013",
+            "eta": "2026-08-04T11:00:00+05:30",
+            "confidence": "LOW",
+            "needs_confirmation": true,
+            "message": "Recorded as an estimate. Ask the driver to confirm the exact arrival time (e.g. 'Is that 11:00?') before requesting a slot. If they confirm, call record_eta again with that exact time."
+          }
+        },
+        {
+          "type": "llm_reply",
+          "text": "You said you will arrive around 11:00. Is that the exact time? Please confirm."
+        }
+      ],
+      "reply_shown_to_driver": "You said you will arrive around 11:00. Is that the exact time? Please confirm.",
+      "slot_buttons": []
+    },
+    {
+      "driver": "Yes, 11:00 is right.",
+      "events": [
+        {
+          "type": "driver",
+          "text": "Yes, 11:00 is right."
+        },
+        {
+          "type": "tool_calls",
+          "calls": [
+            {
+              "name": "record_eta",
+              "args": {
+                "arrival_time": "11:00",
+                "shipment_id": "SHP1013"
+              }
+            }
+          ],
+          "text": ""
+        },
+        {
+          "type": "tool_result",
+          "tool": "record_eta",
+          "content": {
+            "shipment_id": "SHP1013",
+            "eta": "2026-08-04T11:00:00+05:30",
+            "confidence": "HIGH",
+            "needs_confirmation": false,
+            "message": "Recorded. If the driver wants a new slot, call slot_options."
+          }
+        },
+        {
+          "type": "tool_calls",
+          "calls": [
+            {
+              "name": "slot_options",
+              "args": {
+                "shipment_id": "SHP1013"
+              }
+            }
+          ],
+          "text": ""
+        },
+        {
+          "type": "tool_result",
+          "tool": "slot_options",
+          "content": {
+            "shipment_id": "SHP1013",
+            "options": [
+              {
+                "slot_id": "SLOT-JAI-019",
+                "dock": "D2",
+                "start": "2026-08-04T12:00:00+05:30",
+                "end": "2026-08-04T13:00:00+05:30"
+              },
+              {
+                "slot_id": "SLOT-JAI-006",
+                "dock": "D1",
+                "start": "2026-08-04T13:00:00+05:30",
+                "end": "2026-08-04T14:00:00+05:30"
+              },
+              {
+                "slot_id": "SLOT-JAI-020",
+                "dock": "D2",
+                "start": "2026-08-04T13:00:00+05:30",
+                "end": "2026-08-04T14:00:00+05:30"
+              }
+            ]
+          }
+        },
+        {
+          "type": "llm_reply",
+          "text": "You can choose one of these slots: \n1. Dock D2 from 12:00 to 13:00\n2. Dock D1 from 13:00 to 14:00\n3. Dock D2 from 13:00 to 14:00\n\nWhich one do you want?"
+        }
+      ],
+      "reply_shown_to_driver": "You can choose one of these slots: \n1. Dock D2 from 12:00 to 13:00\n2. Dock D1 from 13:00 to 14:00\n3. Dock D2 from 13:00 to 14:00\n\nWhich one do you want?",
+      "slot_buttons": [
+        "SLOT-JAI-019",
+        "SLOT-JAI-006",
+        "SLOT-JAI-020"
+      ]
+    }
+  ],
+  "thread_id": "THR-c8c3b55299d6",
+  "eta_updates_created": [
+    {
+      "eta_update_id": "ETA-1EB709D9D7",
+      "shipment_id": "SHP1013",
+      "source_type": "DRIVER_DECLARED",
+      "declared_eta_ts": "2026-08-04T11:00:00+05:30",
+      "confidence_code": "LOW",
+      "note": "Via driver chat. Driver said: \"I am late by one hour.\"",
+      "created_at": "2026-08-04T09:40:00+05:30"
+    },
+    {
+      "eta_update_id": "ETA-657DBEC437",
+      "shipment_id": "SHP1013",
+      "source_type": "DRIVER_DECLARED",
+      "declared_eta_ts": "2026-08-04T11:00:00+05:30",
+      "confidence_code": "HIGH",
+      "note": "Via driver chat. Driver said: \"Yes, 11:00 is right.\"",
+      "created_at": "2026-08-04T09:40:00+05:30"
+    }
+  ],
+  "slot_requests": [],
+  "escalations": []
+}

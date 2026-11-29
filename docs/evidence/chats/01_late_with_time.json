@@ -1,0 +1,131 @@
+{
+  "id": "01_late_with_time",
+  "scenario": "two_drivers_one_slot",
+  "driver_id": "DRV006",
+  "business_clock": "2026-08-04 09:40:00+05:30",
+  "model": "openai/gpt-4.1-mini",
+  "turns": [
+    {
+      "driver": "Stuck in traffic after Shahpura, reaching Jaipur at 11:20. Any slot after 12?",
+      "events": [
+        {
+          "type": "driver",
+          "text": "Stuck in traffic after Shahpura, reaching Jaipur at 11:20. Any slot after 12?"
+        },
+        {
+          "type": "tool_calls",
+          "calls": [
+            {
+              "name": "my_shipment_status",
+              "args": {}
+            }
+          ],
+          "text": ""
+        },
+        {
+          "type": "tool_result",
+          "tool": "my_shipment_status",
+          "content": {
+            "shipment_id": "SHP1006",
+            "priority": "HIGH",
+            "status": "IN_TRANSIT",
+            "eta": "2026-08-04T11:20:00+05:30",
+            "current_slot": {
+              "slot_id": "SLOT-JAI-045",
+              "dock": "D4",
+              "start": "2026-08-04T10:00:00+05:30",
+              "end": "2026-08-04T11:00:00+05:30"
+            }
+          }
+        },
+        {
+          "type": "tool_calls",
+          "calls": [
+            {
+              "name": "record_eta",
+              "args": {
+                "arrival_time": "11:20",
+                "shipment_id": "SHP1006"
+              }
+            }
+          ],
+          "text": ""
+        },
+        {
+          "type": "tool_result",
+          "tool": "record_eta",
+          "content": {
+            "shipment_id": "SHP1006",
+            "eta": "2026-08-04T11:20:00+05:30",
+            "confidence": "HIGH",
+            "needs_confirmation": false,
+            "message": "Recorded. If the driver wants a new slot, call slot_options."
+          }
+        },
+        {
+          "type": "tool_calls",
+          "calls": [
+            {
+              "name": "slot_options",
+              "args": {
+                "shipment_id": "SHP1006"
+              }
+            }
+          ],
+          "text": ""
+        },
+        {
+          "type": "tool_result",
+          "tool": "slot_options",
+          "content": {
+            "shipment_id": "SHP1006",
+            "options": [
+              {
+                "slot_id": "SLOT-JAI-019",
+                "dock": "D2",
+                "start": "2026-08-04T12:00:00+05:30",
+                "end": "2026-08-04T13:00:00+05:30"
+              },
+              {
+                "slot_id": "SLOT-JAI-006",
+                "dock": "D1",
+                "start": "2026-08-04T13:00:00+05:30",
+                "end": "2026-08-04T14:00:00+05:30"
+              },
+              {
+                "slot_id": "SLOT-JAI-020",
+                "dock": "D2",
+                "start": "2026-08-04T13:00:00+05:30",
+                "end": "2026-08-04T14:00:00+05:30"
+              }
+            ]
+          }
+        },
+        {
+          "type": "llm_reply",
+          "text": "I found slots after 12:00 for you:\n- Dock D2 from 12:00 to 13:00\n- Dock D1 from 13:00 to 14:00\n- Dock D2 from 13:00 to 14:00\n\nWhich one do you prefer?"
+        }
+      ],
+      "reply_shown_to_driver": "I found slots after 12:00 for you:\n- Dock D2 from 12:00 to 13:00\n- Dock D1 from 13:00 to 14:00\n- Dock D2 from 13:00 to 14:00\n\nWhich one do you prefer?",
+      "slot_buttons": [
+        "SLOT-JAI-019",
+        "SLOT-JAI-006",
+        "SLOT-JAI-020"
+      ]
+    }
+  ],
+  "thread_id": "THR-782113e406af",
+  "eta_updates_created": [
+    {
+      "eta_update_id": "ETA-775FD273C7",
+      "shipment_id": "SHP1006",
+      "source_type": "DRIVER_DECLARED",
+      "declared_eta_ts": "2026-08-04T11:20:00+05:30",
+      "confidence_code": "HIGH",
+      "note": "Via driver chat. Driver said: \"Stuck in traffic after Shahpura, reaching Jaipur at 11:20. Any slot after 12?\"",
+      "created_at": "2026-08-04T09:40:00+05:30"
+    }
+  ],
+  "slot_requests": [],
+  "escalations": []
+}
