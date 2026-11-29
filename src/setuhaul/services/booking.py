@@ -44,7 +44,7 @@ def require_feasible(
     slot = queries.get_slot(conn, slot_id)
     if slot is None:
         raise SlotNotAvailable(slot_id, ("no such slot",))
-    eta = queries.latest_eta(conn, shipment.shipment_id)
+    eta = queries.latest_eta(conn, shipment.shipment_id, now)
     earliest_start = max(eta.effective_eta_ts, now) if eta else now
     verdict = check_slot(slot, shipment, earliest_start)
     if not verdict.feasible:

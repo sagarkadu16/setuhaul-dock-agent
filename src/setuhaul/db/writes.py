@@ -34,6 +34,31 @@ def insert_appointment(
         (appointment_id, shipment_id, slot_id, now.isoformat(), now.isoformat(), replaces, now.isoformat()),
     )
 
+def insert_eta_update(
+    conn: sqlite3.Connection,
+    *,
+    shipment_id: str,
+    driver_id: str,
+    eta: datetime,
+    confidence: str,           # 'LOW' | 'MEDIUM' | 'HIGH' (seed CHECK constraint)
+    note: str,
+    now: datetime,
+) -> str:
+    """Append a driver-declared ETA and keep shipments.latest_eta_ts in step with it."""
+    eta_update_id = f"ETA-{uuid.uuid4().hex[:10].upper()}"
+    conn.execute(
+        "INSERT INTO eta_updates (eta_update_id, shipment_id, source_type, reported_by_driver_id, "
+        "declared_eta_ts, confidence_code, note, created_at) "
+        "VALUES (?, ?, 'DRIVER_DECLARED', ?, ?, ?, ?, ?)",
+        (eta_update_id, shipment_id, driver_id, eta.isoformat(), confidence, note, now.isoformat()),
+    )
+    conn.execute(
+        "UPDATE shipments SET latest_eta_ts = ?, updated_at = ? WHERE shipment_id = ?",
+        (eta.isoformat(), now.isoformat(), shipment_id),
+    )
+    return eta_update_id
+
+
 def insert_request(
     conn: sqlite3.Connection,
     slot_id: str,
