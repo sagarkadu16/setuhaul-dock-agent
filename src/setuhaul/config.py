@@ -11,6 +11,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
+    # env_file fills only this object; it does NOT export to os.environ. Libraries that read
+    # os.environ themselves (LangSmith: LANGSMITH_*) need `uv run --env-file .env ...`.
     model_config = SettingsConfigDict(
         env_file=PROJECT_ROOT / ".env",
         env_file_encoding="utf-8",

@@ -3,6 +3,14 @@ and starts at the default simulated clock."""
 
 from __future__ import annotations
 
+import os
+
+# Before app.config runs load_dotenv(): it never overrides a variable that is already set,
+# so tests never send traces to the real LangSmith project. test_tracing.py turns tracing
+# on for itself with tracing_context(enabled=True, client=<fake>).
+os.environ["LANGSMITH_TRACING"] = "false"
+os.environ["LANGCHAIN_TRACING_V2"] = "false"
+
 import shutil
 from datetime import datetime
 

@@ -5,6 +5,7 @@ import sqlite3
 from dataclasses import dataclass, field
 
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from langsmith import trace
 
 from setuhaul.agent.graph import build_graph
 from setuhaul.agent.memory import get_checkpointer
@@ -56,32 +57,35 @@ def run_turn(
     ctx = ToolContext(conn, driver_id, business_clock, wall_clock, thread_id=thread_id)
     graph = build_graph(ctx, system_prompt(driver.driver_name, business_clock.now()),
                         get_checkpointer())
-    try:
-        out = graph.invoke(
-            {"messages": _turn_input(conn, thread_id, stored.text)},
-            {
-                "configurable": {"thread_id": thread_id},
-                "recursion_limit": MAX_GRAPH_STEPS,
-                # LangSmith: one trace per turn, filterable by driver and grouped by
-                # conversation. IDs only, never email or phone.
-                "run_name": "driver_turn",
-                "tags": ["driver-chat"],
-                "metadata": {"driver_id": driver_id, "thread_id": thread_id,
-                             "flagged_for_review": stored.flagged},
-            },
-        )
-        reply = out["messages"][-1].content or FALLBACK_REPLY
-        slots = list(ctx.shown_slots)
-        guard = check_booking_claim(conn, driver_id, reply)
-        if guard["blocked"]:
-            log.warning("guardrail blocked a booking claim thread=%s driver=%s",
-                        thread_id, driver_id)
-            reply, slots = guard["reply"], []
-    except Exception:
-        log.exception("agent turn failed thread=%s driver=%s", thread_id, driver_id)
-        reply, slots = FALLBACK_REPLY, []
+    # LangSmith: ONE trace per turn. Everything traced inside this block (the graph's LLM and
+    # tool calls, the guardrail, a slot decision made by a tool) nests under it, because
+    # langsmith passes the current run down through contextvars. thread_id in metadata
+    # groups turns into conversations (LangSmith "Threads" tab). IDs only, never email/phone.
+    with trace("driver_turn", "chain", inputs={"text": stored.text}, tags=["driver-chat"],
+               metadata={"driver_id": driver_id, "thread_id": thread_id,
+                         "flagged_for_review": stored.flagged}) as run:
+        guard = {"blocked": False}
+        try:
+            out = graph.invoke(
+                {"messages": _turn_input(conn, thread_id, stored.text)},
+                {"configurable": {"thread_id": thread_id},
+                 "recursion_limit": MAX_GRAPH_STEPS,
+                 "run_name": "agent"},              # child of driver_turn
+            )
+            reply = out["messages"][-1].content or FALLBACK_REPLY
+            slots = list(ctx.shown_slots)
+            guard = check_booking_claim(conn, driver_id, reply)
+            if guard["blocked"]:
+                log.warning("guardrail blocked a booking claim thread=%s driver=%s",
+                            thread_id, driver_id)
+                reply, slots = guard["reply"], []
+        except Exception:
+            log.exception("agent turn failed thread=%s driver=%s", thread_id, driver_id)
+            reply, slots = FALLBACK_REPLY, []
 
-    chat.record_agent_message(conn, thread_id, reply, wall_clock.now())
-    if reply == FALLBACK_REPLY:                 # REVIEW after repeated failures in this chat
-        escalation.agent_failures(conn, driver_id, thread_id, FALLBACK_REPLY, wall_clock.now())
+        chat.record_agent_message(conn, thread_id, reply, wall_clock.now())
+        if reply == FALLBACK_REPLY:             # REVIEW after repeated failures in this chat
+            escalation.agent_failures(conn, driver_id, thread_id, FALLBACK_REPLY,
+                                      wall_clock.now())
+        # TODO(human): record what the driver actually got as this trace's outputs.
     return TurnResult(reply, slots)

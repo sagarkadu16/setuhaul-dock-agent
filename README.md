@@ -74,10 +74,13 @@ cp .env.example .env          # then fill in the 3 required values below
 uv run python scripts/load_scenario.py two_drivers_one_slot
 
 # Run, each in its own terminal
-uv run uvicorn setuhaul.api.main:app --reload                 # API      http://localhost:8000
+uv run --env-file .env uvicorn setuhaul.api.main:app --reload # API      http://localhost:8000
 uv run streamlit run ui/app.py                                # Driver   http://localhost:8501
 uv run streamlit run ui/support.py --server.port 8502         # Support  http://localhost:8502
 ```
+
+`--env-file .env` exports the `LANGSMITH_*` values to the API process. `config.py` reads
+`.env` only into `Settings` and does not export it, so without the flag nothing is traced.
 
 Required `.env` values ([.env.example](.env.example), validated in [config.py](src/setuhaul/config.py)):
 
