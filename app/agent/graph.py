@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage, trim_messages
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import START, MessagesState, StateGraph
@@ -26,6 +26,7 @@ log = logging.getLogger(__name__)
 
 SORRY = "Sorry, I can't respond right now, please try again."
 RECURSION_LIMIT = 12   # agent+tool steps per turn; a normal turn uses 2-6
+MAX_HISTORY_MESSAGES = 40
 
 
 @dataclass
@@ -61,7 +62,14 @@ class Agent:
             row = conn.execute("SELECT driver_name FROM drivers WHERE driver_id = ?", (driver_id,)).fetchone()
             prompt = build_system_prompt(conn, driver_id, row["driver_name"] if row else "")
         # The system prompt is not stored in memory: it is rebuilt from fresh data every turn.
-        response = self._model.invoke([SystemMessage(prompt), *state["messages"]], config)
+        recent = trim_messages(
+            state["messages"],
+            max_tokens=MAX_HISTORY_MESSAGES,
+            token_counter=len,          # count messages, not tokens
+            strategy="last",            # keep the newest
+            start_on="human",           # never start mid tool-call
+        )
+        response = self._model.invoke([SystemMessage(prompt), *recent], config)
         return {"messages": [response]}
 
     def _config(self, thread_id: str, driver_id: str) -> RunnableConfig:

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 
@@ -14,7 +15,24 @@ IST = timezone(timedelta(hours=5, minutes=30), name="IST")
 DEFAULT_CLOCK = "2026-08-04T09:40:00+05:30"
 DEFAULT_LLM_BASE_URL = "https://openrouter.ai/api/v1"  # any OpenAI-compatible API works
 
+# Hosts allowed to receive our API key and driver chats. Adding one is a code change (reviewed in a PR).
+ALLOWED_LLM_HOSTS = frozenset({"openrouter.ai", "api.openai.com"}) # this could also be fetched from secrets manager
+LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
 load_dotenv(REPO_ROOT / ".env")
+
+def _llm_base_url() -> str:
+    url = os.getenv("LLM_BASE_URL") or DEFAULT_LLM_BASE_URL
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if host in LOCAL_HOSTS and parts.scheme in ("http", "https"):
+        return url                                   # local model/proxy: traffic never leaves the machine
+    if parts.scheme != "https" or host not in ALLOWED_LLM_HOSTS:
+        raise RuntimeError(
+            f"LLM_BASE_URL must be https:// on one of {sorted(ALLOWED_LLM_HOSTS)} "
+            f"(or localhost); got scheme={parts.scheme!r} host={host!r}"
+        )
+    return url
 
 
 def parse_ts(value: str) -> datetime:
@@ -35,13 +53,25 @@ def _path(env_name: str, default: str) -> Path:
     return path if path.is_absolute() else REPO_ROOT / path
 
 
+MIN_SECRET_BYTES = 32
+
+
+def _session_secret() -> str:
+    secret = os.getenv("SESSION_SECRET", "")
+    if len(secret.encode("utf-8")) < MIN_SECRET_BYTES:
+        raise RuntimeError(
+            f"SESSION_SECRET must be set and at least {MIN_SECRET_BYTES} bytes. Generate one: "
+            'python3 -c "import secrets; print(secrets.token_urlsafe(32))"'
+        )
+    return secret
+
 @dataclass(frozen=True)
 class Settings:
-    llm_api_key: str
+    llm_api_key: str = field(repr=False)
     llm_base_url: str
     llm_model: str
     app_clock: datetime
-    session_secret: str
+    session_secret: str = field(repr=False)
     app_db_path: Path
     checkpoint_db_path: Path
 
@@ -49,10 +79,10 @@ class Settings:
 def load_settings() -> Settings:
     return Settings(
         llm_api_key=os.getenv("LLM_API_KEY", ""),
-        llm_base_url=os.getenv("LLM_BASE_URL") or DEFAULT_LLM_BASE_URL,
+        llm_base_url=_llm_base_url(),
         llm_model=os.getenv("LLM_MODEL", ""),
         app_clock=parse_ts(os.getenv("APP_CLOCK") or DEFAULT_CLOCK),
-        session_secret=os.getenv("SESSION_SECRET") or "change-me",
+        session_secret=_session_secret(),
         app_db_path=_path("APP_DB_PATH", "data/app.db"),
         checkpoint_db_path=_path("CHECKPOINT_DB_PATH", "data/checkpoints.db"),
     )
